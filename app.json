@@ -1,0 +1,94 @@
+{
+  "expo": {
+    "name": "Jeenora AI",
+    "slug": "jeenora-ai",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "jeenora",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#FFFFFF",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.jeenora.business",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Jeenora uses your microphone to turn spoken voice notes into GST invoices.",
+        "NSContactsUsageDescription": "Jeenora uses your contacts so you can quickly pick customers when creating leads or invoices."
+      }
+    },
+    "androidStatusBar": {
+      "backgroundColor": "#FFFFFF",
+      "barStyle": "dark-content"
+    },
+    "android": {
+      "package": "com.jeenora.business",
+      "edgeToEdgeEnabled": true,
+      "adaptiveIcon": {
+        "backgroundColor": "#FFFFFF"
+      },
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_CONTACTS",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.WRITE_CONTACTS"
+      ]
+    },
+    "plugins": [
+      "expo-font",
+      "expo-secure-store",
+      "expo-splash-screen",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Jeenora uses your microphone to turn spoken voice notes into GST invoices."
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Jeenora uses your contacts so you can quickly pick customers when creating leads or invoices."
+        }
+      ],
+      "expo-asset",
+      "expo-sharing",
+      "expo-status-bar",
+      "expo-web-browser",
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.119469943533-qhp5ubtte935q8k1ib2qsl45as034va7"
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Jeenora uses your microphone to transcribe spoken business details and bills.",
+          "speechRecognitionPermission": "Jeenora uses speech recognition to type your spoken business details.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.as"
+          ]
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "b6b780a8-45fa-491e-8699-2c5dc69ea1ff"
+      }
+    },
+    "owner": "jeena4493"
+  }
+}
