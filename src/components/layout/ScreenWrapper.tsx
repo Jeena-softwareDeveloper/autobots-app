@@ -3,10 +3,13 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  StyleSheet,
   View,
-  type RefreshControlProps
+  type StyleProp,
+  type ViewStyle
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets, type Edge } from 'react-native-safe-area-context';
+import { useAppTheme } from '../../theme/useAppTheme';
 
 export interface ScreenWrapperProps {
   children: React.ReactNode;
@@ -15,45 +18,62 @@ export interface ScreenWrapperProps {
   keyboardAvoiding?: boolean;
   header?: React.ReactNode;
   bottomBar?: React.ReactNode;
-  refreshControl?: React.ReactElement<RefreshControlProps>;
   noPadding?: boolean;
   contentClassName?: string;
+  contentContainerStyle?: StyleProp<ViewStyle>;
   className?: string;
 }
 
 export function ScreenWrapper({
   children,
-  edges = ['top', 'bottom'],
+  edges = ['top', 'bottom', 'left', 'right'],
   scrollable = false,
   keyboardAvoiding = false,
   header,
   bottomBar,
-  refreshControl,
   noPadding = false,
   contentClassName = '',
+  contentContainerStyle,
   className = ''
 }: ScreenWrapperProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
+  const { colors } = useAppTheme();
+
   const hasTopEdge = edges.includes('top');
-  const safeAreaEdges = header && hasTopEdge ? edges.filter((edge) => edge !== 'top') : edges;
-  const paddingClass = noPadding ? '' : 'px-4 py-4';
+  const hasBottomEdge = edges.includes('bottom');
+
+  let safeAreaEdges = edges;
+  if (header && hasTopEdge) {
+    safeAreaEdges = safeAreaEdges.filter((edge) => edge !== 'top');
+  }
+  if (bottomBar && hasBottomEdge) {
+    safeAreaEdges = safeAreaEdges.filter((edge) => edge !== 'bottom');
+  }
+
   const body = scrollable ? (
     <ScrollView
-      className="flex-1"
-      contentContainerClassName={`flex-grow ${paddingClass} ${contentClassName}`}
+      style={styles.flexOne}
+      contentContainerStyle={[
+        styles.scrollBase,
+        !noPadding ? styles.paddedContent : undefined,
+        contentContainerStyle
+      ]}
+      contentContainerClassName={contentClassName}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
-      refreshControl={refreshControl}
+      overScrollMode="never"
     >
       {children}
     </ScrollView>
   ) : (
-    <View className={`flex-1 ${contentClassName}`}>{children}</View>
+    <View style={[styles.flexOne, !noPadding ? styles.paddedContent : undefined]} className={contentClassName}>
+      {children}
+    </View>
   );
 
   const wrappedBody = keyboardAvoiding ? (
     <KeyboardAvoidingView
-      className="flex-1"
+      style={styles.flexOne}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       {body}
@@ -63,9 +83,18 @@ export function ScreenWrapper({
   );
 
   return (
-    <SafeAreaView edges={safeAreaEdges} className={`flex-1 bg-canvas ${className}`}>
+    <SafeAreaView
+      edges={safeAreaEdges}
+      style={[styles.safeRoot, { backgroundColor: colors.canvas }]}
+      className={className}
+    >
       {header ? (
-        <View style={{ paddingTop: hasTopEdge ? insets.top : 0, backgroundColor: '#FFFFFF' }}>
+        <View
+          style={{
+            paddingTop: hasTopEdge ? insets.top : 0,
+            backgroundColor: colors.surface
+          }}
+        >
           {header}
         </View>
       ) : null}
@@ -74,3 +103,19 @@ export function ScreenWrapper({
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  safeRoot: {
+    flex: 1
+  },
+  flexOne: {
+    flex: 1
+  },
+  scrollBase: {
+    flexGrow: 1
+  },
+  paddedContent: {
+    paddingHorizontal: 16,
+    paddingVertical: 16
+  }
+});

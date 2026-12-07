@@ -1,15 +1,21 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import React, { useState } from 'react';
+import { AppsScreen } from '../screens/apps/AppsScreen';
+import { BusinessInboxScreen } from '../screens/business/BusinessInboxScreen';
 import { CreateWorkspaceScreen } from '../screens/auth/CreateWorkspaceScreen';
 import { InvoiceDetailScreen } from '../screens/billing/InvoiceDetailScreen';
 import { ChatDetailScreen } from '../screens/inbox/ChatDetailScreen';
 import { LeadDetailScreen } from '../screens/leads/LeadDetailScreen';
 import { LeadDiscoveryScreen } from '../screens/leads/LeadDiscoveryScreen';
 import { BotConfigScreen } from '../screens/settings/BotConfigScreen';
+import { BusinessProfileScreen } from '../screens/settings/BusinessProfileScreen';
+import { BotActivityDetailScreen } from '../screens/dashboard/BotActivityDetailScreen';
 import { KnowledgeBaseScreen } from '../screens/settings/KnowledgeBaseScreen';
 import { OAuthConnectionsScreen } from '../screens/settings/OAuthConnectionsScreen';
 import { ProfileSettingsScreen } from '../screens/settings/ProfileSettingsScreen';
+import { SkillDetailScreen } from '../screens/settings/SkillDetailScreen';
 import { SubscriptionPlansScreen } from '../screens/settings/SubscriptionPlansScreen';
+import { TenantSkillsScreen } from '../screens/settings/TenantSkillsScreen';
 import { SplashScreen } from '../screens/splash/SplashScreen';
 import { useAuthStore } from '../store/authStore';
 import { useTenantStore } from '../store/tenantStore';
@@ -40,9 +46,11 @@ export function RootNavigator(): React.JSX.Element {
     !activeTenantId ||
     (!skippedOnboarding &&
       Boolean(activeTenant) &&
-      activeTenant?.businessCategory === 'General' &&
-      !activeTenant?.businessDetails &&
-      Boolean(activeTenant?.businessName.endsWith("'s Business")));
+      (activeTenant?.onboardingCompleted === false ||
+        (activeTenant?.onboardingCompleted === undefined &&
+          activeTenant?.businessCategory === 'General' &&
+          !activeTenant?.businessDetails &&
+          Boolean(activeTenant?.businessName.endsWith("'s Business")))));
 
   if (needsInitialOnboarding) {
     return (
@@ -59,14 +67,20 @@ export function RootNavigator(): React.JSX.Element {
   return (
     <AppStack.Navigator screenOptions={{ headerShown: false }}>
       <AppStack.Screen name="MainTabs" component={MainTabNavigator} />
+      <AppStack.Screen name="Apps" component={AppsScreen} />
+      <AppStack.Screen name="BusinessInbox" component={BusinessInboxScreen} />
       <AppStack.Screen name="LeadDiscovery" component={LeadDiscoveryScreen} />
       <AppStack.Screen name="LeadDetail" component={LeadDetailScreen} />
       <AppStack.Screen name="ChatDetail" component={ChatDetailScreen} />
       <AppStack.Screen name="InvoiceDetail" component={InvoiceDetailScreen} />
       <AppStack.Screen name="ProfileSettings" component={ProfileSettingsScreen} />
+      <AppStack.Screen name="BusinessProfile" component={BusinessProfileScreen} />
       <AppStack.Screen name="BotConfig" component={BotConfigScreen} />
       <AppStack.Screen name="OAuthConnections" component={OAuthConnectionsScreen} />
       <AppStack.Screen name="KnowledgeBase" component={KnowledgeBaseScreen} />
+      <AppStack.Screen name="TenantSkills" component={TenantSkillsScreen} />
+      <AppStack.Screen name="SkillDetail" component={SkillDetailScreen} />
+      <AppStack.Screen name="BotActivityDetail" component={BotActivityDetailScreen} />
       <AppStack.Screen name="SubscriptionPlans" component={SubscriptionPlansScreen} />
     </AppStack.Navigator>
   );

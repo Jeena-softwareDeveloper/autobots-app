@@ -1,7 +1,9 @@
 import React from 'react';
-import { Switch, Text, TouchableOpacity, View } from 'react-native';
-import { COLORS } from '../../config/theme';
+import { StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { lightTap } from '../../native/haptics';
+import { useResponsiveScale } from '../../theme/responsive';
+import { FONT_FAMILY } from '../../theme/typography';
+import { useAppTheme } from '../../theme/useAppTheme';
 
 export interface ToggleSwitchProps {
   value: boolean;
@@ -18,6 +20,10 @@ export function ToggleSwitch({
   description,
   disabled = false
 }: ToggleSwitchProps): React.JSX.Element {
+  const { colors, isDark } = useAppTheme();
+  const { rf } = useResponsiveScale();
+  const trackOff = isDark ? '#3F3F46' : '#CBD5E1';
+
   const handleToggle = (next: boolean): void => {
     if (disabled) {
       return;
@@ -28,12 +34,12 @@ export function ToggleSwitch({
 
   if (!label) {
     return (
-      <View className="min-h-[48px] justify-center">
+      <View style={styles.switchOnly}>
         <Switch
           value={value}
           onValueChange={handleToggle}
           disabled={disabled}
-          trackColor={{ false: '#CFD5D9', true: COLORS.primary }}
+          trackColor={{ false: trackOff, true: '#0052CC' }}
           thumbColor="#FFFFFF"
         />
       </View>
@@ -42,26 +48,69 @@ export function ToggleSwitch({
 
   return (
     <TouchableOpacity
-      activeOpacity={0.8}
+      activeOpacity={0.78}
       disabled={disabled}
       onPress={() => handleToggle(!value)}
-      className="min-h-[48px] flex-row items-center justify-between py-2"
+      style={styles.row}
       accessibilityRole="switch"
       accessibilityState={{ checked: value, disabled }}
     >
-      <View className="flex-1 pr-3">
-        <Text className="font-sans-medium text-sm text-ink">{label}</Text>
+      <View style={styles.textWrap}>
+        <Text
+          numberOfLines={1}
+          style={[styles.label, { fontSize: rf(15), color: colors.textPrimary }]}
+        >
+          {label}
+        </Text>
         {description ? (
-          <Text className="mt-0.5 font-sans text-xs text-secondary">{description}</Text>
+          <Text
+            numberOfLines={1}
+            style={[styles.description, { fontSize: rf(12.5) }]}
+          >
+            {description}
+          </Text>
         ) : null}
       </View>
-      <Switch
-        value={value}
-        onValueChange={handleToggle}
-        disabled={disabled}
-        trackColor={{ false: '#CFD5D9', true: COLORS.primary }}
-        thumbColor="#FFFFFF"
-      />
+      <View style={styles.switchWrap}>
+        <Switch
+          value={value}
+          onValueChange={handleToggle}
+          disabled={disabled}
+          trackColor={{ false: trackOff, true: '#0052CC' }}
+          thumbColor="#FFFFFF"
+        />
+      </View>
     </TouchableOpacity>
   );
 }
+
+const styles = StyleSheet.create({
+  switchOnly: {
+    minHeight: 44,
+    justifyContent: 'center'
+  },
+  row: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    gap: 12
+  },
+  textWrap: {
+    flex: 1,
+    justifyContent: 'center'
+  },
+  label: {
+    fontFamily: FONT_FAMILY.semibold
+  },
+  description: {
+    marginTop: 2,
+    fontFamily: FONT_FAMILY.regular,
+    color: '#64748B'
+  },
+  switchWrap: {
+    flexShrink: 0
+  }
+});

@@ -1,19 +1,18 @@
-import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import type { CompositeScreenProps } from '@react-navigation/native';
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   useInfiniteQuery,
   useMutation,
+  useQuery,
   useQueryClient
 } from '@tanstack/react-query';
-import { Compass, Plus, Send, Users, X } from 'lucide-react-native';
+import { Compass, MessageSquare, Plus, Send, Users, X } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
   FlatList,
-  Pressable,
-  RefreshControl,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View
 } from 'react-native';
 import { AppHeader } from '../../components/layout/AppHeader';
@@ -30,27 +29,31 @@ import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Loader } from '../../components/ui/Loader';
 import { SearchInput } from '../../components/ui/SearchInput';
-import { COLORS } from '../../config/theme';
 import { BOT_BRAND } from '../../config/brand';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
-import type {
-  AppStackParamList,
-  MainTabParamList
-} from '../../navigation/navigationTypes';
+import type { AppStackParamList } from '../../navigation/navigationTypes';
 import { leadService } from '../../services/leadService';
+import { tenantService } from '../../services/tenantService';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
-import type { CreateLeadPayload } from '../../types/lead.types';
+import { useResponsiveScale } from '../../theme/responsive';
+import { FONT_FAMILY } from '../../theme/typography';
+import { useAppTheme } from '../../theme/useAppTheme';
+import type { CaptureLeadPayload } from '../../types/lead.types';
 
-type Props = CompositeScreenProps<
-  BottomTabScreenProps<MainTabParamList, 'LeadsTab'>,
-  NativeStackScreenProps<AppStackParamList>
->;
+export interface LeadsRadarScreenProps {
+  embedded?: boolean;
+}
 
-export function LeadsRadarScreen({ navigation }: Props): React.JSX.Element {
+export function LeadsRadarScreen({
+  embedded = false
+}: LeadsRadarScreenProps = {}): React.JSX.Element {
+  const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const queryClient = useQueryClient();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
   const showToast = useToastStore((s) => s.showToast);
+  const { colors, isDark } = useAppTheme();
+  const { rf } = useResponsiveScale();
 
   const [statusFilter, setStatusFilter] = useState<LeadFilterValue>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
@@ -60,6 +63,17 @@ export function LeadsRadarScreen({ navigation }: Props): React.JSX.Element {
   const [activeOutreachLeadId, setActiveOutreachLeadId] = useState<string | null>(null);
 
   const selectionMode = selectedLeadIds.length > 0;
+
+  const whatsappStatusQuery = useQuery({
+    queryKey: ['whatsapp-status', activeTenantId],
+    queryFn: () => tenantService.getWhatsAppConnection(),
+    enabled: Boolean(activeTenantId),
+    staleTime: 20000
+  });
+
+  const whatsappConnected = whatsappStatusQuery.data?.status === 'CONNECTED';
+  const showConnectWhatsAppPrompt =
+    !whatsappStatusQuery.isLoading && !whatsappStatusQuery.isError && !whatsappConnected;
 
   const leadsQuery = useInfiniteQuery({
     queryKey: ['leads', activeTenantId, statusFilter, searchTerm],
@@ -81,13 +95,32 @@ export function LeadsRadarScreen({ navigation }: Props): React.JSX.Element {
   );
 
   const createLeadMutation = useMutation({
-    mutationFn: (payload: CreateLeadPayload) => leadService.createLead(payload),
-    onSuccess: () => {
+    mutationFn: (payload: CaptureLeadPayload) => leadService.captureLead(payload),
+    onSuccess: (res) => {
       successPulse();
       setManualOpen(false);
       void queryClient.invalidateQueries({ queryKey: ['leads', activeTenantId] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard-summary', activeTenantId] });
-      showToast({ type: 'success', message: 'Lead added successfully' });
+      void queryClient.invalidateQueries({ queryKey: ['activities-live', activeTenantId] });
+
+      if (res.outreachQueued) {
+        showToast({
+          type: 'success',
+          message: 'Lead saved · Jeenu will message on WhatsApp shortly'
+        });
+      } else if (!res.whatsappConnected) {
+        showToast({
+          type: 'info',
+          message: 'Lead saved · Tap Call or connect WhatsApp to auto-message'
+        });
+      } else if (!res.isNew) {
+        showToast({
+          type: 'info',
+          message: 'Number already saved in Leads'
+        });
+      } else {
+        showToast({ type: 'success', message: 'Lead saved' });
+      }
     },
     onError: (error: Error) => {
       errorPulse();
@@ -120,80 +153,110 @@ export function LeadsRadarScreen({ navigation }: Props): React.JSX.Element {
     );
   };
 
-  return (
-    <ScreenWrapper
-      edges={['top']}
-      className="bg-surface"
-      header={
-        <AppHeader
-          variant="workspace"
-          onPressWorkspace={() => setSwitcherOpen(true)}
-          onPressSettings={() => navigation.navigate('BotConfig')}
-          onPressProfile={() => navigation.navigate('ProfileSettings')}
-        />
-      }
-      bottomBar={
-        selectionMode ? (
-          <SafeBottomContainer>
-            <View className="flex-row items-center gap-2.5">
-              <Button
-                label="Cancel"
-                variant="outline"
-                leftIcon={<X size={15} strokeWidth={1.75} color={COLORS.textPrimary} />}
-                onPress={() => setSelectedLeadIds([])}
-              />
-              <Button
-                label={`Ask ${BOT_BRAND.name} (${selectedLeadIds.length})`}
-                variant="primary"
-                loading={outreachMutation.isPending}
-                leftIcon={<Send size={15} strokeWidth={1.75} color="#FFFFFF" />}
-                onPress={() => outreachMutation.mutate(selectedLeadIds)}
-                className="flex-1"
-              />
-            </View>
-          </SafeBottomContainer>
-        ) : undefined
-      }
-    >
+  const content = (
+    <View style={[styles.flexOne, { backgroundColor: colors.surface }]}>
       <View
-        style={{
-          borderBottomWidth: StyleSheet.hairlineWidth,
-          borderBottomColor: COLORS.border
-        }}
-        className="bg-surface px-4 pb-2.5 pt-2.5"
+        style={[
+          styles.stickyControlsBar,
+          {
+            backgroundColor: colors.surface,
+            borderBottomColor: colors.border
+          }
+        ]}
       >
-        <View className="mb-2.5 flex-row gap-2">
-          <Pressable
+        <View style={styles.topActionRow}>
+          <TouchableOpacity
+            activeOpacity={0.82}
             onPress={() => {
               lightTap();
               navigation.navigate('LeadDiscovery');
             }}
-            android_ripple={{ color: 'rgba(255, 255, 255, 0.2)' }}
-            style={({ pressed }) => (pressed ? { opacity: 0.72 } : undefined)}
-            className="min-h-[40px] flex-1 flex-row items-center justify-center gap-1.5 rounded-full bg-primary px-4"
+            style={styles.discoverBtn}
             accessibilityRole="button"
           >
-            <Compass size={15} strokeWidth={1.75} color="#FFFFFF" />
-            <Text style={{ fontSize: 13.5, fontWeight: '600' }} className="text-white">
+            <Compass size={16} strokeWidth={2} color="#FFFFFF" />
+            <Text
+              numberOfLines={1}
+              style={[styles.discoverBtnText, { fontSize: rf(13.5) }]}
+            >
               Discover leads
             </Text>
-          </Pressable>
-          <Pressable
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            activeOpacity={0.82}
             onPress={() => {
               lightTap();
               setManualOpen(true);
             }}
-            android_ripple={{ color: 'rgba(0, 0, 0, 0.06)' }}
-            style={({ pressed }) => (pressed ? { opacity: 0.72 } : undefined)}
-            className="min-h-[40px] flex-row items-center justify-center gap-1 rounded-full border border-border bg-surface px-4"
+            style={[
+              styles.addManualBtn,
+              {
+                backgroundColor: colors.canvas,
+                borderColor: colors.border
+              }
+            ]}
             accessibilityRole="button"
           >
-            <Plus size={15} strokeWidth={1.75} color={COLORS.primary} />
-            <Text style={{ fontSize: 13.5, fontWeight: '500' }} className="text-ink">
-              Add manual
+            <Plus size={16} strokeWidth={2} color="#0052CC" />
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.addManualText,
+                { fontSize: rf(13), color: colors.textPrimary }
+              ]}
+            >
+              Add / Call Number
             </Text>
-          </Pressable>
+          </TouchableOpacity>
         </View>
+
+        {showConnectWhatsAppPrompt ? (
+          <View
+            style={[
+              styles.whatsappBanner,
+              {
+                backgroundColor: isDark ? '#18181B' : '#EFF6FF',
+                borderColor: isDark ? '#27272A' : '#BFDBFE'
+              }
+            ]}
+          >
+            <View style={styles.whatsappBannerLeft}>
+              <MessageSquare
+                size={15}
+                strokeWidth={2}
+                color={isDark ? '#60A5FA' : '#0052CC'}
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.whatsappBannerText,
+                  { fontSize: rf(12), color: colors.textSecondary }
+                ]}
+              >
+                Connect WhatsApp to auto-message leads
+              </Text>
+            </View>
+            <TouchableOpacity
+              activeOpacity={0.82}
+              onPress={() => {
+                lightTap();
+                navigation.navigate('OAuthConnections', {
+                  provider: 'WHATSAPP_CLOUD'
+                });
+              }}
+              style={styles.connectWaBtn}
+              accessibilityRole="button"
+            >
+              <Text
+                numberOfLines={1}
+                style={[styles.connectWaBtnText, { fontSize: rf(12) }]}
+              >
+                Connect WhatsApp
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
 
         <SearchInput
           onDebouncedChange={setSearchTerm}
@@ -210,14 +273,8 @@ export function LeadsRadarScreen({ navigation }: Props): React.JSX.Element {
         <FlatList
           data={leads}
           keyExtractor={(item) => item.id}
-          contentContainerClassName="flex-grow bg-surface pb-6"
-          refreshControl={
-            <RefreshControl
-              refreshing={leadsQuery.isRefetching}
-              onRefresh={() => void leadsQuery.refetch()}
-              tintColor={COLORS.primary}
-            />
-          }
+          contentContainerStyle={styles.listContent}
+          overScrollMode="never"
           onEndReached={() => {
             if (leadsQuery.hasNextPage && !leadsQuery.isFetchingNextPage) {
               void leadsQuery.fetchNextPage();
@@ -229,6 +286,7 @@ export function LeadsRadarScreen({ navigation }: Props): React.JSX.Element {
               lead={item}
               selectionMode={selectionMode}
               selected={selectedLeadIds.includes(item.id)}
+              whatsappConnected={whatsappConnected || whatsappStatusQuery.isLoading}
               outreachLoading={
                 outreachMutation.isPending && activeOutreachLeadId === item.id
               }
@@ -248,7 +306,7 @@ export function LeadsRadarScreen({ navigation }: Props): React.JSX.Element {
           )}
           ListEmptyComponent={
             <EmptyState
-              icon={<Users size={26} color={COLORS.primary} />}
+              icon={<Users size={26} color="#0052CC" />}
               title="No leads found"
               description="Discover local business leads from Google Maps or add a customer manually."
               actionLabel="Discover Leads"
@@ -257,13 +315,39 @@ export function LeadsRadarScreen({ navigation }: Props): React.JSX.Element {
           }
           ListFooterComponent={
             leadsQuery.isFetchingNextPage ? (
-              <Text className="py-3 text-center font-sans text-xs text-muted">
+              <Text
+                style={[
+                  styles.loadingMoreText,
+                  { fontSize: rf(12), color: colors.textMuted }
+                ]}
+              >
                 Loading more leads...
               </Text>
             ) : undefined
           }
         />
       )}
+
+      {selectionMode ? (
+        <SafeBottomContainer>
+          <View style={styles.selectionFooterRow}>
+            <Button
+              label="Cancel"
+              variant="outline"
+              leftIcon={<X size={15} strokeWidth={1.75} color={colors.textPrimary} />}
+              onPress={() => setSelectedLeadIds([])}
+            />
+            <Button
+              label={`Ask ${BOT_BRAND.name} (${selectedLeadIds.length})`}
+              variant="primary"
+              loading={outreachMutation.isPending}
+              leftIcon={<Send size={15} strokeWidth={1.75} color="#FFFFFF" />}
+              onPress={() => outreachMutation.mutate(selectedLeadIds)}
+              style={styles.flexOne}
+            />
+          </View>
+        </SafeBottomContainer>
+      ) : null}
 
       <ManualLeadModal
         visible={manualOpen}
@@ -274,10 +358,123 @@ export function LeadsRadarScreen({ navigation }: Props): React.JSX.Element {
         }}
       />
 
-      <WorkspaceSwitcherSheet
-        visible={switcherOpen}
-        onClose={() => setSwitcherOpen(false)}
-      />
+      {!embedded ? (
+        <WorkspaceSwitcherSheet
+          visible={switcherOpen}
+          onClose={() => setSwitcherOpen(false)}
+        />
+      ) : null}
+    </View>
+  );
+
+  if (embedded) {
+    return content;
+  }
+
+  return (
+    <ScreenWrapper
+      edges={['top']}
+      noPadding
+      header={
+        <AppHeader
+          variant="workspace"
+          onPressWorkspace={() => setSwitcherOpen(true)}
+          onPressSettings={() => navigation.navigate('BotConfig')}
+          onPressProfile={() => navigation.navigate('ProfileSettings')}
+        />
+      }
+    >
+      {content}
     </ScreenWrapper>
   );
 }
+
+const styles = StyleSheet.create({
+  flexOne: {
+    flex: 1
+  },
+  stickyControlsBar: {
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth
+  },
+  topActionRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 10
+  },
+  discoverBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 999,
+    backgroundColor: '#0052CC',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 16
+  },
+  discoverBtnText: {
+    fontFamily: FONT_FAMILY.semibold,
+    color: '#FFFFFF'
+  },
+  addManualBtn: {
+    minHeight: 44,
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 14
+  },
+  addManualText: {
+    fontFamily: FONT_FAMILY.semibold
+  },
+  whatsappBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 10
+  },
+  whatsappBannerLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7
+  },
+  whatsappBannerText: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.medium
+  },
+  connectWaBtn: {
+    backgroundColor: '#0052CC',
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6
+  },
+  connectWaBtnText: {
+    fontFamily: FONT_FAMILY.semibold,
+    color: '#FFFFFF'
+  },
+  listContent: {
+    flexGrow: 1,
+    paddingBottom: 24
+  },
+  loadingMoreText: {
+    paddingVertical: 12,
+    textAlign: 'center',
+    fontFamily: FONT_FAMILY.regular
+  },
+  selectionFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10
+  }
+});

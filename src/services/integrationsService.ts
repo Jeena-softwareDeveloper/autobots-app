@@ -1,0 +1,34 @@
+import type { ApiSuccessResponse } from '../types/api.types';
+import type {
+  ConnectIntegrationPayload,
+  ConnectIntegrationResponse,
+  IntegrationCatalogItem
+} from '../types/integrations.types';
+import { apiClient } from './apiClient';
+
+export const integrationsService = {
+  async listCatalog(): Promise<IntegrationCatalogItem[]> {
+    const response = await apiClient.get<ApiSuccessResponse<IntegrationCatalogItem[]>>(
+      '/integrations/catalog'
+    );
+    return response.data.data;
+  },
+
+  async connectApp(
+    appKey: string,
+    payload?: ConnectIntegrationPayload
+  ): Promise<ConnectIntegrationResponse> {
+    const response = await apiClient.post<ApiSuccessResponse<ConnectIntegrationResponse>>(
+      `/integrations/${encodeURIComponent(appKey)}/connect`,
+      payload ?? {}
+    );
+    return response.data.data;
+  },
+
+  async disconnectApp(appKey: string): Promise<{ disconnected: true }> {
+    const response = await apiClient.delete<ApiSuccessResponse<{ disconnected: true }>>(
+      `/integrations/${encodeURIComponent(appKey)}`
+    );
+    return response.data.data;
+  }
+};

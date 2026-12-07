@@ -6,13 +6,14 @@ import {
   Check,
   IndianRupee,
   Mic,
-  MicOff,
+  Square,
   Sparkles
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  AppState,
   Easing,
   Keyboard,
   KeyboardAvoidingView,
@@ -24,22 +25,28 @@ import {
   TouchableOpacity,
   View
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   cancelRecording,
   getRecordingMetering,
+  rotateRecordingChunk,
   startRecording,
   stopRecording
 } from '../../native/audioRecorder';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import { getSpeechRecognitionModule } from '../../native/speechRecognizer';
+import { ApiClientError } from '../../services/apiClient';
 import { tenantService } from '../../services/tenantService';
 import { useAuthStore } from '../../store/authStore';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
+import { rf } from '../../theme/responsive';
 import { useAppTheme } from '../../theme/useAppTheme';
 import type { PreferredLanguage } from '../../types/auth.types';
-import { upiConfigSchema } from '../../validations/recovery.validation';
+import {
+  bankDetailsSchema,
+  UPI_ID_PATTERN
+} from '../../validations/recovery.validation';
 
 const INDUSTRIES = [
   'Wholesale & Trading',
@@ -49,6 +56,16 @@ const INDUSTRIES = [
   'Services & Agency',
   'Medical & Clinic'
 ] as const;
+
+const COUNTRIES: Array<{ name: string; defaultCurrency: string }> = [
+  { name: 'India', defaultCurrency: 'INR' },
+  { name: 'UAE', defaultCurrency: 'AED' },
+  { name: 'Singapore', defaultCurrency: 'SGD' },
+  { name: 'United States', defaultCurrency: 'USD' },
+  { name: 'United Kingdom', defaultCurrency: 'GBP' }
+];
+
+const CURRENCIES = ['INR', 'AED', 'SGD', 'USD', 'GBP'] as const;
 
 type SpeechMode = 'auto' | 'en' | 'ta' | 'hi';
 
@@ -66,47 +83,32 @@ const SPEECH_MODES: Array<{
 
 const LANGUAGES: Array<{
   code: PreferredLanguage;
-  speechLocale: string;
-  shortLabel: string;
   label: string;
   sublabel: string;
 }> = [
-  {
-    code: 'en',
-    speechLocale: 'en-IN',
-    shortLabel: 'EN / Tanglish',
-    label: 'English',
-    sublabel: 'Indian Business English'
-  },
-  {
-    code: 'ta',
-    speechLocale: 'ta-IN',
-    shortLabel: 'தமிழ்',
-    label: 'Tamil (தமிழ்)',
-    sublabel: 'Tamil & Tanglish'
-  },
-  {
-    code: 'hi',
-    speechLocale: 'hi-IN',
-    shortLabel: 'हिन्दी',
-    label: 'Hindi (हिन्दी)',
-    sublabel: 'Hindi & Hinglish'
-  }
+  { code: 'en', label: 'English', sublabel: 'Indian Business English' },
+  { code: 'ta', label: 'Tamil (தமிழ்)', sublabel: 'Tamil & Tanglish' },
+  { code: 'hi', label: 'Hindi (हिन्दी)', sublabel: 'Hindi & Hinglish' }
 ];
 
 const WAVE_BAR_CONFIGS = [
-  { id: 'w1', minScale: 0.25, maxScale: 0.72, delayMs: 0 },
-  { id: 'w2', minScale: 0.35, maxScale: 0.92, delayMs: 90 },
-  { id: 'w3', minScale: 0.3, maxScale: 1.0, delayMs: 180 },
-  { id: 'w4', minScale: 0.4, maxScale: 0.85, delayMs: 60 },
-  { id: 'w5', minScale: 0.28, maxScale: 0.98, delayMs: 140 },
-  { id: 'w6', minScale: 0.42, maxScale: 1.0, delayMs: 210 },
+  { id: 'w1', minScale: 0.24, maxScale: 0.72, delayMs: 0 },
+  { id: 'w2', minScale: 0.34, maxScale: 0.94, delayMs: 80 },
+  { id: 'w3', minScale: 0.28, maxScale: 1.0, delayMs: 160 },
+  { id: 'w4', minScale: 0.4, maxScale: 0.86, delayMs: 50 },
+  { id: 'w5', minScale: 0.28, maxScale: 0.98, delayMs: 130 },
+  { id: 'w6', minScale: 0.42, maxScale: 1.0, delayMs: 200 },
   { id: 'w7', minScale: 0.32, maxScale: 0.88, delayMs: 40 },
-  { id: 'w8', minScale: 0.26, maxScale: 0.95, delayMs: 160 },
-  { id: 'w9', minScale: 0.36, maxScale: 0.78, delayMs: 110 },
-  { id: 'w10', minScale: 0.24, maxScale: 0.9, delayMs: 190 },
-  { id: 'w11', minScale: 0.28, maxScale: 0.68, delayMs: 70 }
+  { id: 'w8', minScale: 0.26, maxScale: 0.96, delayMs: 150 },
+  { id: 'w9', minScale: 0.36, maxScale: 0.78, delayMs: 100 },
+  { id: 'w10', minScale: 0.24, maxScale: 0.9, delayMs: 180 },
+  { id: 'w11', minScale: 0.28, maxScale: 0.68, delayMs: 65 }
 ] as const;
+
+const VAD_SPEECH_DB_THRESHOLD = -34;
+const VAD_PAUSE_ROTATE_MS = 750;
+const VAD_MAX_CHUNK_MS = 5000;
+const VAD_POLL_MS = 100;
 
 function VoiceWaveBar({
   active,
@@ -136,13 +138,13 @@ function VoiceWaveBar({
         Animated.delay(delayMs),
         Animated.timing(waveAnim, {
           toValue: maxScale,
-          duration: 280,
+          duration: 260,
           easing: Easing.inOut(Easing.ease),
           useNativeDriver: true
         }),
         Animated.timing(waveAnim, {
           toValue: minScale,
-          duration: 280,
+          duration: 260,
           easing: Easing.inOut(Easing.ease),
           useNativeDriver: true
         })
@@ -174,7 +176,7 @@ export interface OnboardingScreenProps {
   onSkip?: () => void;
 }
 
-export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.Element {
+export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const { isDark, colors } = useAppTheme();
@@ -185,12 +187,39 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
   const setTenants = useTenantStore((s) => s.setTenants);
   const showToast = useToastStore((s) => s.showToast);
 
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const initialStep =
+    activeTenant?.onboardingStep === 2 || activeTenant?.onboardingStep === 3
+      ? activeTenant.onboardingStep
+      : 1;
+  const [step, setStep] = useState<1 | 2 | 3>(initialStep);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
 
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const isInitialPlaceholderName =
+    Boolean(activeTenant) &&
+    !activeTenant?.onboardingCompleted &&
+    activeTenant?.onboardingStep !== 2 &&
+    activeTenant?.onboardingStep !== 3 &&
+    activeTenant?.businessCategory === 'General' &&
+    !activeTenant?.businessDetails &&
+    Boolean(activeTenant?.businessName.endsWith("'s Business"));
+
+  const rawProfileName = profile?.fullName?.trim() ?? '';
+  const [ownerName, setOwnerName] = useState(
+    rawProfileName === 'User' ? '' : rawProfileName
+  );
   const defaultName =
-    activeTenant && !activeTenant.businessName.endsWith("'s Business")
-      ? activeTenant.businessName
-      : '';
+    activeTenant && !isInitialPlaceholderName ? activeTenant.businessName : '';
   const [businessName, setBusinessName] = useState(defaultName);
   const [industry, setIndustry] = useState<string>(
     activeTenant && activeTenant.businessCategory !== 'General'
@@ -200,34 +229,75 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
   const [businessDetails, setBusinessDetails] = useState(
     activeTenant?.businessDetails ?? ''
   );
+
+  const [country, setCountry] = useState(activeTenant?.country?.trim() || 'India');
+  const [currencyCode, setCurrencyCode] = useState(
+    activeTenant?.currencyCode?.trim() || 'INR'
+  );
+  const [city, setCity] = useState(activeTenant?.city ?? '');
+  const [stateRegion, setStateRegion] = useState(activeTenant?.state ?? '');
+  const [businessPhone, setBusinessPhone] = useState(
+    activeTenant?.businessPhone ?? ''
+  );
+
   const [preferredLanguage, setPreferredLanguage] = useState<PreferredLanguage>(
     profile?.preferredLanguage ?? 'en'
   );
   const [speechMode, setSpeechMode] = useState<SpeechMode>('auto');
-  const [businessAddress, setBusinessAddress] = useState(
-    activeTenant?.businessAddress ?? ''
-  );
-  const [gstin, setGstin] = useState(activeTenant?.gstin ?? '');
+  const [taxId, setTaxId] = useState(activeTenant?.gstin ?? '');
   const [upiId, setUpiId] = useState(activeTenant?.upiId ?? '');
-  const [stepError, setStepError] = useState<string | null>(null);
+  const [bankAccountHolder, setBankAccountHolder] = useState(
+    activeTenant?.bankAccountHolder ?? ''
+  );
+  const [bankName, setBankName] = useState(activeTenant?.bankName ?? '');
+  const [bankAccountNumber, setBankAccountNumber] = useState(
+    activeTenant?.bankAccountNumber ?? ''
+  );
+  const [bankIfscCode, setBankIfscCode] = useState(activeTenant?.bankIfscCode ?? '');
+
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [syncState, setSyncState] = useState<'idle' | 'saving' | 'saved'>('idle');
 
   const [listening, setListening] = useState(false);
   const [recordingFallback, setRecordingFallback] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
+  const [pendingChunks, setPendingChunks] = useState(0);
   const [interimText, setInterimText] = useState('');
 
+  const ownerNameInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   const businessNameInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   const detailsInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   const committedDetailsRef = useRef(businessDetails);
   const interimTextRef = useRef('');
+  const speechModeRef = useRef<SpeechMode>(speechMode);
+  const draftHydratedRef = useRef(false);
+  const hasLocalEditsRef = useRef(false);
+  const lastSavedSnapshotRef = useRef<string>('');
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const rotatingChunkRef = useRef(false);
+  const chunkHasSpeechRef = useRef(false);
+  const chunkSpeechFramesRef = useRef(0);
+  const chunkSilenceMsRef = useRef(0);
+  const chunkAgeMsRef = useRef(0);
+
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const volumeAnim = useRef(new Animated.Value(0.85)).current;
+
+  const markTouched = useCallback((field: string): void => {
+    setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
+  }, []);
+
+  useEffect(() => {
+    speechModeRef.current = speechMode;
+  }, [speechMode]);
 
   const commitTranscriptSegment = useCallback((segment: string): void => {
     const cleaned = segment.trim();
     if (!cleaned) {
       return;
     }
+    hasLocalEditsRef.current = true;
     const base = committedDetailsRef.current.trim();
     const merged = base ? `${base} ${cleaned}` : cleaned;
     committedDetailsRef.current = merged;
@@ -243,10 +313,230 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
   }, [commitTranscriptSegment]);
 
   const dismissKeyboardNow = useCallback((): void => {
+    ownerNameInputRef.current?.blur();
     businessNameInputRef.current?.blur();
     detailsInputRef.current?.blur();
     Keyboard.dismiss();
   }, []);
+
+  const latestDraftPayload = {
+    ownerName,
+    businessName,
+    industry,
+    businessDetails,
+    country,
+    city,
+    state: stateRegion,
+    businessPhone,
+    currencyCode,
+    preferredLanguage,
+    gstin: taxId.toUpperCase(),
+    upiId,
+    bankName,
+    bankAccountHolder,
+    bankAccountNumber,
+    bankIfscCode: bankIfscCode.toUpperCase(),
+    onboardingStep: step
+  };
+  const latestDraftRef = useRef(latestDraftPayload);
+  latestDraftRef.current = latestDraftPayload;
+
+  const persistDraftNow = useCallback(async (): Promise<void> => {
+    if (!draftHydratedRef.current) {
+      return;
+    }
+    const payload = latestDraftRef.current;
+    const snapshot = JSON.stringify(payload);
+    if (snapshot === lastSavedSnapshotRef.current) {
+      return;
+    }
+
+    setSyncState('saving');
+    try {
+      await tenantService.saveOnboardingDraft(payload);
+      lastSavedSnapshotRef.current = snapshot;
+      const store = useTenantStore.getState();
+      if (store.activeTenantId) {
+        store.setTenants(
+          store.tenants.map((item) =>
+            item.id === store.activeTenantId
+              ? {
+                  ...item,
+                  businessName: payload.businessName.trim() || item.businessName,
+                  businessCategory: payload.industry,
+                  businessDetails: payload.businessDetails.trim() || null,
+                  country: payload.country.trim() || 'India',
+                  city: payload.city.trim() || null,
+                  state: payload.state.trim() || null,
+                  businessPhone: payload.businessPhone.trim() || null,
+                  currencyCode: payload.currencyCode.trim() || 'INR',
+                  gstin: payload.gstin.trim() || null,
+                  upiId: payload.upiId.trim() || null,
+                  bankName: payload.bankName.trim() || null,
+                  bankAccountHolder: payload.bankAccountHolder.trim() || null,
+                  bankAccountNumber: payload.bankAccountNumber.trim() || null,
+                  bankIfscCode: payload.bankIfscCode.trim() || null,
+                  onboardingStep: payload.onboardingStep,
+                  onboardingCompleted: false
+                }
+              : item
+          ),
+          store.activeTenantId
+        );
+      }
+      setSyncState('saved');
+    } catch {
+      setSyncState('idle');
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void tenantService
+      .getOnboardingDraft()
+      .then((draft) => {
+        if (cancelled || hasLocalEditsRef.current) {
+          return;
+        }
+        const safeStep =
+          draft.onboardingStep === 2 || draft.onboardingStep === 3
+            ? draft.onboardingStep
+            : 1;
+        setStep(safeStep);
+        setOwnerName(draft.ownerName ?? '');
+        setBusinessName(draft.businessName);
+        setIndustry(draft.industry || INDUSTRIES[0]);
+        setBusinessDetails(draft.businessDetails);
+        committedDetailsRef.current = draft.businessDetails;
+        setCountry(draft.country || 'India');
+        setCurrencyCode(draft.currencyCode || 'INR');
+        setCity(draft.city ?? '');
+        setStateRegion(draft.state ?? '');
+        setBusinessPhone(draft.businessPhone ?? '');
+        setPreferredLanguage(draft.preferredLanguage);
+        setTaxId(draft.gstin);
+        setUpiId(draft.upiId);
+        setBankName(draft.bankName);
+        setBankAccountHolder(draft.bankAccountHolder);
+        setBankAccountNumber(draft.bankAccountNumber);
+        setBankIfscCode(draft.bankIfscCode);
+        lastSavedSnapshotRef.current = JSON.stringify({
+          ownerName: draft.ownerName ?? '',
+          businessName: draft.businessName,
+          industry: draft.industry || INDUSTRIES[0],
+          businessDetails: draft.businessDetails,
+          country: draft.country || 'India',
+          city: draft.city ?? '',
+          state: draft.state ?? '',
+          businessPhone: draft.businessPhone ?? '',
+          currencyCode: draft.currencyCode || 'INR',
+          preferredLanguage: draft.preferredLanguage,
+          gstin: draft.gstin.toUpperCase(),
+          upiId: draft.upiId,
+          bankName: draft.bankName,
+          bankAccountHolder: draft.bankAccountHolder,
+          bankAccountNumber: draft.bankAccountNumber,
+          bankIfscCode: draft.bankIfscCode.toUpperCase(),
+          onboardingStep: safeStep
+        });
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) {
+          if (!lastSavedSnapshotRef.current) {
+            lastSavedSnapshotRef.current = JSON.stringify(latestDraftRef.current);
+          }
+          draftHydratedRef.current = true;
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const draftSignature = JSON.stringify(latestDraftPayload);
+
+  useEffect(() => {
+    if (!draftHydratedRef.current) {
+      return;
+    }
+    if (draftSignature === lastSavedSnapshotRef.current) {
+      return;
+    }
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
+      void persistDraftNow();
+    }, 650);
+
+    return () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
+  }, [draftSignature, persistDraftNow]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'background' || nextState === 'inactive') {
+        if (saveTimerRef.current) {
+          clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = null;
+        }
+        void persistDraftNow();
+      }
+    });
+
+    return () => {
+      subscription.remove();
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      void persistDraftNow();
+    };
+  }, [persistDraftNow]);
+
+  const enqueueChunkTranscription = useCallback(
+    (audioUri: string, mimeType: string): void => {
+      setPendingChunks((count) => count + 1);
+      const selectedMode =
+        SPEECH_MODES.find((item) => item.mode === speechModeRef.current) ?? SPEECH_MODES[0]!;
+
+      uploadQueueRef.current = uploadQueueRef.current
+        .then(async () => {
+          try {
+            const { transcript } = await tenantService.transcribeOnboardingAudio(
+              audioUri,
+              mimeType,
+              selectedMode.whisperLang
+            );
+            if (transcript.trim()) {
+              commitTranscriptSegment(transcript);
+            }
+          } catch (error) {
+            if (error instanceof ApiClientError && error.code === 'SPEECH_UNCLEAR_AUDIO') {
+              return;
+            }
+            showToast({
+              type: 'error',
+              message:
+                error instanceof Error
+                  ? error.message
+                  : 'Unable to transcribe audio slice.'
+            });
+          }
+        })
+        .finally(() => {
+          setPendingChunks((count) => Math.max(0, count - 1));
+        });
+    },
+    [commitTranscriptSegment, showToast]
+  );
 
   useEffect(() => {
     if (!listening) {
@@ -263,14 +553,14 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, {
-          toValue: 1.18,
-          duration: 550,
+          toValue: 1.14,
+          duration: 520,
           easing: Easing.inOut(Easing.ease),
           useNativeDriver: true
         }),
         Animated.timing(pulseAnim, {
           toValue: 1,
-          duration: 550,
+          duration: 520,
           easing: Easing.inOut(Easing.ease),
           useNativeDriver: true
         })
@@ -303,10 +593,10 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
     });
 
     const volumeSub = speechMod.addListener('volumechange', (event) => {
-      const normalized = Math.max(0.65, Math.min(1.35, 0.7 + (event.value + 2) / 16));
+      const normalized = Math.max(0.65, Math.min(1.4, 0.72 + (event.value + 2) / 14));
       Animated.timing(volumeAnim, {
         toValue: normalized,
-        duration: 90,
+        duration: 85,
         useNativeDriver: true
       }).start();
     });
@@ -317,17 +607,12 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
       if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
         showToast({
           type: 'error',
-          message: 'Speech service permission denied. Please enable Google Speech/Mic permission.'
+          message: 'Speech permission denied. Please enable Microphone & Google Speech.'
         });
       } else if (event.error === 'network') {
         showToast({
           type: 'error',
-          message: 'Network error during speech recognition — please check internet or type.'
-        });
-      } else if (event.error !== 'aborted' && event.error !== 'no-speech') {
-        showToast({
-          type: 'info',
-          message: 'Voice input paused — spoken text is saved in the box.'
+          message: 'Network error during speech recognition.'
         });
       }
     });
@@ -361,70 +646,96 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
       return;
     }
 
+    chunkHasSpeechRef.current = false;
+    chunkSpeechFramesRef.current = 0;
+    chunkSilenceMsRef.current = 0;
+    chunkAgeMsRef.current = 0;
+
     const timer = setInterval(() => {
       const db = getRecordingMetering();
-      if (db === null) {
-        return;
+      chunkAgeMsRef.current += VAD_POLL_MS;
+
+      if (db !== null) {
+        const clamped = Math.max(-55, Math.min(0, db));
+        const normalized = 0.65 + ((clamped + 55) / 55) * 0.85;
+        Animated.timing(volumeAnim, {
+          toValue: normalized,
+          duration: 80,
+          useNativeDriver: true
+        }).start();
+
+        if (db > VAD_SPEECH_DB_THRESHOLD) {
+          chunkSpeechFramesRef.current += 1;
+          if (chunkSpeechFramesRef.current >= 2) {
+            chunkHasSpeechRef.current = true;
+          }
+          chunkSilenceMsRef.current = 0;
+        } else {
+          chunkSilenceMsRef.current += VAD_POLL_MS;
+        }
+      } else if (chunkAgeMsRef.current >= 1000) {
+        chunkHasSpeechRef.current = true;
       }
-      const clamped = Math.max(-55, Math.min(0, db));
-      const normalized = 0.65 + ((clamped + 55) / 55) * 0.75;
-      Animated.timing(volumeAnim, {
-        toValue: normalized,
-        duration: 85,
-        useNativeDriver: true
-      }).start();
-    }, 95);
+
+      const shouldRotate =
+        !rotatingChunkRef.current &&
+        chunkHasSpeechRef.current &&
+        (chunkSilenceMsRef.current >= VAD_PAUSE_ROTATE_MS ||
+          chunkAgeMsRef.current >= VAD_MAX_CHUNK_MS);
+
+      if (shouldRotate) {
+        rotatingChunkRef.current = true;
+        chunkHasSpeechRef.current = false;
+        chunkSpeechFramesRef.current = 0;
+        chunkSilenceMsRef.current = 0;
+        chunkAgeMsRef.current = 0;
+
+        void rotateRecordingChunk()
+          .then((chunk) => {
+            if (chunk) {
+              enqueueChunkTranscription(chunk.uri, chunk.mimeType);
+            }
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            rotatingChunkRef.current = false;
+          });
+      }
+    }, VAD_POLL_MS);
 
     return () => clearInterval(timer);
-  }, [listening, recordingFallback, volumeAnim]);
+  }, [enqueueChunkTranscription, listening, recordingFallback, volumeAnim]);
 
   const toggleVoiceInput = async (): Promise<void> => {
     lightTap();
     dismissKeyboardNow();
-
-    if (transcribing) {
-      return;
-    }
+    markTouched('businessDetails');
 
     const speechMod = getSpeechRecognitionModule();
 
     if (listening && recordingFallback) {
+      const hadFinalSpeech = chunkHasSpeechRef.current || chunkAgeMsRef.current >= 700;
       setListening(false);
       setRecordingFallback(false);
-      setTranscribing(true);
-      try {
-        const audio = await stopRecording();
-        const selectedMode =
-          SPEECH_MODES.find((item) => item.mode === speechMode) ?? SPEECH_MODES[0]!;
-        const { transcript } = await tenantService.transcribeOnboardingAudio(
-          audio.uri,
-          audio.mimeType,
-          selectedMode.whisperLang
-        );
-        if (transcript.trim()) {
-          commitTranscriptSegment(transcript);
-          successPulse();
+
+      if (hadFinalSpeech) {
+        try {
+          const audio = await stopRecording();
+          enqueueChunkTranscription(audio.uri, audio.mimeType);
+        } catch {
+          await cancelRecording().catch(() => undefined);
         }
-      } catch (error) {
-        errorPulse();
-        showToast({
-          type: 'error',
-          message:
-            error instanceof Error
-              ? error.message
-              : 'Unable to transcribe audio — please type your business details.'
-        });
-      } finally {
-        setTranscribing(false);
+      } else {
+        await cancelRecording().catch(() => undefined);
       }
       return;
     }
 
     if (listening) {
+      flushPendingInterim();
       try {
         speechMod?.stop();
       } catch {
-        flushPendingInterim();
         setListening(false);
       }
       return;
@@ -442,7 +753,7 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
           errorPulse();
           showToast({
             type: 'error',
-            message: 'Microphone permission is required to dictate your business details.'
+            message: 'Microphone permission is required for voice input.'
           });
           return;
         }
@@ -482,48 +793,132 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
         message:
           error instanceof Error
             ? error.message
-            : 'Voice input unavailable on this device — please type your business details.'
+            : 'Voice input unavailable on this device.'
       });
     }
   };
 
-  const polishMutation = useMutation({
-    mutationFn: () =>
-      tenantService.polishBusinessDetails({
-        businessName: businessName.trim() || undefined,
-        industry,
-        rawText: businessDetails.trim(),
-        preferredLanguage
-      }),
-    onSuccess: (res) => {
-      committedDetailsRef.current = res.polishedText;
-      interimTextRef.current = '';
-      setInterimText('');
-      setBusinessDetails(res.polishedText);
-      successPulse();
-      showToast({
-        type: 'success',
-        message: 'Refined with DeepSeek AI'
-      });
-    },
-    onError: (error: Error) => {
-      errorPulse();
-      showToast({ type: 'error', message: error.message });
-    }
-  });
+  const displayedDetailsValue =
+    listening && interimText
+      ? `${committedDetailsRef.current.trim()} ${interimText}`.trim()
+      : businessDetails;
+
+  const trimmedOwnerName = ownerName.trim();
+  const trimmedBusinessName = businessName.trim();
+  const trimmedDetails = displayedDetailsValue.trim();
+  const trimmedCity = city.trim();
+  const trimmedState = stateRegion.trim();
+  const trimmedPhoneDigits = businessPhone.replace(/\D/g, '');
+  const trimmedUpi = upiId.trim();
+
+  const hasAnyBankInput = Boolean(
+    bankAccountHolder.trim() ||
+      bankName.trim() ||
+      bankAccountNumber.trim() ||
+      bankIfscCode.trim()
+  );
+  const bankParsed = hasAnyBankInput
+    ? bankDetailsSchema.safeParse({
+        ...(bankAccountHolder.trim()
+          ? { bankAccountHolder: bankAccountHolder.trim() }
+          : {}),
+        ...(bankName.trim() ? { bankName: bankName.trim() } : {}),
+        ...(bankAccountNumber.trim()
+          ? { bankAccountNumber: bankAccountNumber.trim() }
+          : {}),
+        ...(bankIfscCode.trim()
+          ? { bankIfscCode: bankIfscCode.trim().toUpperCase() }
+          : {})
+      })
+    : null;
+
+  const isUpiValid = !trimmedUpi || UPI_ID_PATTERN.test(trimmedUpi);
+  const isBankValid = !bankParsed || bankParsed.success;
+  const isPhoneValid = !businessPhone.trim() || trimmedPhoneDigits.length >= 7;
+
+  const isStep1Valid =
+    trimmedOwnerName.length >= 2 &&
+    trimmedBusinessName.length >= 2 &&
+    industry.trim().length > 0 &&
+    trimmedDetails.length >= 10;
+
+  const isStep2Valid =
+    country.trim().length > 0 &&
+    currencyCode.trim().length >= 3 &&
+    trimmedCity.length >= 2 &&
+    trimmedState.length >= 2 &&
+    isPhoneValid;
+
+  const isStep3Valid =
+    Boolean(preferredLanguage) && isUpiValid && isBankValid;
+
+  const isCurrentStepValid =
+    step === 1 ? isStep1Valid : step === 2 ? isStep2Valid : isStep3Valid;
+
+  const ownerNameHint =
+    touched['ownerName'] && trimmedOwnerName.length < 2
+      ? 'Enter at least 2 characters'
+      : null;
+  const businessNameHint =
+    touched['businessName'] && trimmedBusinessName.length < 2
+      ? 'Enter at least 2 characters'
+      : null;
+  const detailsHint =
+    touched['businessDetails'] && !listening && trimmedDetails.length < 10
+      ? `Add at least ${Math.max(1, 10 - trimmedDetails.length)} more characters (${trimmedDetails.length}/10)`
+      : null;
+  const cityHint =
+    touched['city'] && trimmedCity.length < 2
+      ? 'Enter your city (at least 2 characters)'
+      : null;
+  const stateHint =
+    touched['state'] && trimmedState.length < 2
+      ? 'Enter your state (at least 2 characters)'
+      : null;
+  const phoneHint =
+    touched['businessPhone'] && !isPhoneValid
+      ? 'Enter at least 7 digits or leave empty'
+      : null;
+  const upiHint =
+    (touched['upiId'] || trimmedUpi.length > 0) && !isUpiValid
+      ? 'Enter a valid UPI ID (e.g. business@okaxis)'
+      : null;
+  const bankHint =
+    touched['bank'] && bankParsed && !bankParsed.success
+      ? bankParsed.error.issues[0]?.message ?? 'Invalid bank details'
+      : null;
 
   const onboardingMutation = useMutation({
-    mutationFn: () =>
-      tenantService.completeOnboarding({
-        businessName: businessName.trim(),
+    mutationFn: () => {
+      const combinedAddress = [trimmedCity, trimmedState, country.trim()]
+        .filter(Boolean)
+        .join(', ');
+      return tenantService.completeOnboarding({
+        ownerName: trimmedOwnerName,
+        businessName: trimmedBusinessName,
         industry,
-        businessDetails: businessDetails.trim() || undefined,
+        businessDetails: trimmedDetails,
+        country: country.trim(),
+        city: trimmedCity,
+        state: trimmedState,
+        ...(businessPhone.trim() ? { businessPhone: businessPhone.trim() } : {}),
         preferredLanguage,
-        currencyCode: 'INR',
-        ...(gstin.trim() ? { gstin: gstin.trim().toUpperCase() } : {}),
-        ...(businessAddress.trim() ? { businessAddress: businessAddress.trim() } : {}),
-        ...(upiId.trim() ? { upiId: upiId.trim() } : {})
-      }),
+        currencyCode,
+        ...(taxId.trim() ? { gstin: taxId.trim().toUpperCase() } : {}),
+        ...(combinedAddress ? { businessAddress: combinedAddress } : {}),
+        ...(trimmedUpi ? { upiId: trimmedUpi } : {}),
+        ...(bankName.trim() ? { bankName: bankName.trim() } : {}),
+        ...(bankAccountHolder.trim()
+          ? { bankAccountHolder: bankAccountHolder.trim() }
+          : {}),
+        ...(bankAccountNumber.trim()
+          ? { bankAccountNumber: bankAccountNumber.trim() }
+          : {}),
+        ...(bankIfscCode.trim()
+          ? { bankIfscCode: bankIfscCode.trim().toUpperCase() }
+          : {})
+      });
+    },
     onSuccess: async (res) => {
       successPulse();
       updateProfile(res.user);
@@ -533,10 +928,21 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
         businessName: res.tenant.businessName,
         gstin: res.tenant.gstin,
         businessAddress: res.tenant.businessAddress,
+        country: res.tenant.country,
+        city: res.tenant.city,
+        state: res.tenant.state,
+        businessPhone: res.tenant.businessPhone,
+        currencyCode: res.tenant.currencyCode,
         businessCategory: res.tenant.businessCategory,
         businessDetails: res.tenant.businessDetails,
         upiId: res.tenant.upiId,
         upiPayeeName: res.tenant.upiPayeeName,
+        bankName: res.tenant.bankName,
+        bankAccountHolder: res.tenant.bankAccountHolder,
+        bankAccountNumber: res.tenant.bankAccountNumber,
+        bankIfscCode: res.tenant.bankIfscCode,
+        onboardingStep: 3,
+        onboardingCompleted: true,
         planStatus: res.tenant.planStatus,
         role: 'OWNER' as const,
         createdAt: res.tenant.createdAt,
@@ -563,23 +969,27 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
 
       showToast({
         type: 'success',
-        message: `Jeenu configured ${res.skills.length} AI skills for ${res.tenant.businessName}`
+        message: `Workspace ready for ${res.tenant.businessName}`
       });
     },
     onError: (error: Error) => {
       errorPulse();
+      setSubmitError(error.message);
       showToast({ type: 'error', message: error.message });
     }
   });
 
   const handleNext = (): void => {
+    if (!isCurrentStepValid || onboardingMutation.isPending) {
+      return;
+    }
+
     lightTap();
     dismissKeyboardNow();
+    hasLocalEditsRef.current = true;
+    setSubmitError(null);
+
     if (step === 1) {
-      if (businessName.trim().length < 2) {
-        setStepError('Enter your business name (at least 2 characters)');
-        return;
-      }
       if (listening) {
         if (recordingFallback) {
           setRecordingFallback(false);
@@ -594,33 +1004,17 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
         }
         setListening(false);
       }
-      setStepError(null);
       setStep(2);
       return;
     }
 
     if (step === 2) {
-      setStepError(null);
       setStep(3);
       return;
     }
 
-    if (upiId.trim()) {
-      const parsedUpi = upiConfigSchema.safeParse({ upiId: upiId.trim() });
-      if (!parsedUpi.success) {
-        setStepError(parsedUpi.error.issues[0]?.message ?? 'Invalid UPI ID');
-        return;
-      }
-    }
-
-    setStepError(null);
     onboardingMutation.mutate();
   };
-
-  const displayedDetailsValue =
-    listening && interimText
-      ? `${committedDetailsRef.current.trim()} ${interimText}`.trim()
-      : businessDetails;
 
   const activeSpeechMode =
     SPEECH_MODES.find((item) => item.mode === speechMode) ?? SPEECH_MODES[0]!;
@@ -631,15 +1025,21 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
   const titleColor = isDark ? colors.textPrimary : '#0F172A';
   const secondaryColor = isDark ? colors.textSecondary : '#64748B';
   const borderColor = isDark ? colors.border : '#CBD5E1';
+  const disabledBg = isDark ? '#27272A' : '#CBD5E1';
+  const disabledText = '#64748B';
 
   return (
-    <View style={[styles.screen, { backgroundColor: bg, paddingTop: insets.top + 8 }]}>
+    <SafeAreaView
+      edges={['left', 'right']}
+      style={[styles.screen, { backgroundColor: bg, paddingTop: Math.max(insets.top, 8) + 4 }]}
+    >
       <View style={styles.headerRow}>
         {step > 1 ? (
           <TouchableOpacity
             onPress={() => {
               lightTap();
-              setStepError(null);
+              hasLocalEditsRef.current = true;
+              setSubmitError(null);
               setStep((prev) => (prev === 3 ? 2 : 1));
             }}
             style={[styles.backBtn, { backgroundColor: cardBg, borderColor }]}
@@ -656,24 +1056,36 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
           </View>
         )}
 
-        <View style={styles.headerRight}>
+        <View style={styles.headerRightGroup}>
+          {syncState !== 'idle' ? (
+            <Text style={[styles.syncLabel, { color: secondaryColor }]}>
+              {syncState === 'saving' ? 'Saving...' : 'Saved'}
+            </Text>
+          ) : null}
           <View style={styles.stepPill}>
             <View style={styles.stepDot} />
             <Text style={styles.stepPillText}>Step {step} of 3</Text>
           </View>
-          {onSkip && step === 1 ? (
-            <TouchableOpacity
-              onPress={() => {
-                lightTap();
-                onSkip();
-              }}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              accessibilityRole="button"
-            >
-              <Text style={[styles.skipText, { color: secondaryColor }]}>Skip</Text>
-            </TouchableOpacity>
-          ) : null}
         </View>
+      </View>
+
+      <View style={styles.progressSection}>
+        <View
+          style={[
+            styles.progressTrack,
+            { backgroundColor: isDark ? '#27272A' : '#E2E8F0' }
+          ]}
+        >
+          <View
+            style={[
+              styles.progressFill,
+              { width: `${Math.round((step / 3) * 100)}%` }
+            ]}
+          />
+        </View>
+        <Text style={[styles.progressCaption, { color: secondaryColor }]}>
+          Step {step} of 3 · {step === 1 ? 'Business Info' : step === 2 ? 'Region & Contact' : 'AI Preview & Payments'}
+        </Text>
       </View>
 
       <KeyboardAvoidingView
@@ -688,13 +1100,30 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
         >
           {step === 1 ? (
             <View style={styles.section}>
-              <Text style={[styles.title, { color: titleColor }]}>
-                Tell Jeenu about your business
-              </Text>
-              <Text style={[styles.subtitle, { color: secondaryColor }]}>
-                Type or tap the mic to speak in English, Tamil, Tanglish, or Hindi — Jeenu
-                auto-configures your billing &amp; recovery skills.
-              </Text>
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: titleColor }]}>Your Name *</Text>
+                <TextInput
+                  ref={ownerNameInputRef}
+                  value={ownerName}
+                  onChangeText={(text) => {
+                    hasLocalEditsRef.current = true;
+                    setOwnerName(text);
+                    if (submitError) setSubmitError(null);
+                  }}
+                  onBlur={() => markTouched('ownerName')}
+                  placeholder="e.g. Muruganandham"
+                  placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
+                  style={[
+                    styles.singleInput,
+                    {
+                      backgroundColor: surface,
+                      borderColor: ownerNameHint ? '#DC2626' : borderColor,
+                      color: titleColor
+                    }
+                  ]}
+                />
+                {ownerNameHint ? <Text style={styles.hintError}>{ownerNameHint}</Text> : null}
+              </View>
 
               <View style={styles.fieldGroup}>
                 <Text style={[styles.label, { color: titleColor }]}>Business Name *</Text>
@@ -702,20 +1131,29 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
                   ref={businessNameInputRef}
                   value={businessName}
                   onChangeText={(text) => {
+                    hasLocalEditsRef.current = true;
                     setBusinessName(text);
-                    if (stepError) setStepError(null);
+                    if (submitError) setSubmitError(null);
                   }}
+                  onBlur={() => markTouched('businessName')}
                   placeholder="e.g. Sri Murugan Hardware"
                   placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
                   style={[
                     styles.singleInput,
-                    { backgroundColor: surface, borderColor, color: titleColor }
+                    {
+                      backgroundColor: surface,
+                      borderColor: businessNameHint ? '#DC2626' : borderColor,
+                      color: titleColor
+                    }
                   ]}
                 />
+                {businessNameHint ? (
+                  <Text style={styles.hintError}>{businessNameHint}</Text>
+                ) : null}
               </View>
 
               <View style={styles.fieldGroup}>
-                <Text style={[styles.label, { color: titleColor }]}>Industry</Text>
+                <Text style={[styles.label, { color: titleColor }]}>Industry *</Text>
                 <View style={styles.chipWrap}>
                   {INDUSTRIES.map((item) => {
                     const selected = industry === item;
@@ -724,6 +1162,7 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
                         key={item}
                         onPress={() => {
                           lightTap();
+                          hasLocalEditsRef.current = true;
                           setIndustry(item);
                         }}
                         style={[
@@ -749,43 +1188,9 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
               </View>
 
               <View style={styles.fieldGroup}>
-                <View style={styles.detailsHeaderRow}>
-                  <Text style={[styles.label, { color: titleColor }]}>
-                    About Your Business
-                  </Text>
-                  <TouchableOpacity
-                    activeOpacity={0.84}
-                    onPress={() => void toggleVoiceInput()}
-                    style={[
-                      styles.micBtn,
-                      listening ? styles.micBtnListening : styles.micBtnIdle
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      listening ? 'Stop voice dictation' : 'Speak business details'
-                    }
-                  >
-                    <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
-                      {listening ? (
-                        <MicOff size={15} strokeWidth={2.2} color="#FFFFFF" />
-                      ) : (
-                        <Mic size={15} strokeWidth={2.2} color="#0052CC" />
-                      )}
-                    </Animated.View>
-                    <Text
-                      style={[
-                        styles.micBtnText,
-                        { color: listening ? '#FFFFFF' : '#0052CC' }
-                      ]}
-                    >
-                      {transcribing
-                        ? 'Transcribing...'
-                        : listening
-                          ? 'Stop Listening'
-                          : 'Tap to Speak'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+                <Text style={[styles.label, { color: titleColor }]}>
+                  About Your Business *
+                </Text>
 
                 <View style={styles.speechLangRow}>
                   {SPEECH_MODES.map((item) => {
@@ -793,9 +1198,10 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
                     return (
                       <TouchableOpacity
                         key={item.mode}
-                        disabled={listening || transcribing}
+                        disabled={listening}
                         onPress={() => {
                           lightTap();
+                          hasLocalEditsRef.current = true;
                           setSpeechMode(item.mode);
                           if (item.mode === 'en' || item.mode === 'ta' || item.mode === 'hi') {
                             setPreferredLanguage(item.mode);
@@ -832,20 +1238,26 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
                     styles.textAreaWrap,
                     {
                       backgroundColor: surface,
-                      borderColor: listening ? '#DC2626' : borderColor,
-                      borderWidth: listening ? 1.6 : 1.2
+                      borderColor: listening
+                        ? '#DC2626'
+                        : detailsHint
+                          ? '#DC2626'
+                          : borderColor,
+                      borderWidth: listening ? 1.8 : 1.2
                     }
                   ]}
                 >
                   <TextInput
                     ref={detailsInputRef}
                     value={displayedDetailsValue}
-                    editable={!listening && !transcribing && !polishMutation.isPending}
+                    editable={!listening}
                     onChangeText={(text) => {
+                      hasLocalEditsRef.current = true;
                       committedDetailsRef.current = text;
                       setBusinessDetails(text);
                     }}
-                    placeholder="e.g. We supply cement, TMT steel bars, and plumbing fittings on 15-day credit across Coimbatore..."
+                    onBlur={() => markTouched('businessDetails')}
+                    placeholder="Tap the mic button below and speak, or type min 10 chars..."
                     placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
                     multiline
                     numberOfLines={4}
@@ -853,7 +1265,7 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
                     style={[styles.textAreaInput, { color: titleColor }]}
                   />
 
-                  {listening ? (
+                  {listening || pendingChunks > 0 ? (
                     <View
                       style={[
                         styles.waveStrip,
@@ -883,70 +1295,183 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
                         ]}
                         numberOfLines={1}
                       >
-                        {recordingFallback
-                          ? `Recording (${activeSpeechMode.pillLabel})...`
-                          : `Listening (${activeSpeechMode.pillLabel})...`}
+                        {listening
+                          ? pendingChunks > 0
+                            ? `Listening & typing (${activeSpeechMode.pillLabel})...`
+                            : `Listening (${activeSpeechMode.pillLabel})...`
+                          : 'Finishing transcript...'}
                       </Text>
-                      <TouchableOpacity
-                        activeOpacity={0.85}
-                        onPress={() => void toggleVoiceInput()}
-                        style={styles.waveStopPill}
-                        accessibilityRole="button"
-                      >
-                        <Text style={styles.waveStopText}>Done</Text>
-                      </TouchableOpacity>
                     </View>
                   ) : null}
                 </View>
-
-                {!listening && !transcribing && businessDetails.trim().length >= 4 ? (
-                  <View style={styles.polishRow}>
-                    <TouchableOpacity
-                      activeOpacity={0.85}
-                      disabled={polishMutation.isPending}
-                      onPress={() => {
-                        lightTap();
-                        dismissKeyboardNow();
-                        polishMutation.mutate();
-                      }}
-                      style={[
-                        styles.polishBtn,
-                        {
-                          backgroundColor: isDark ? '#1E3A8A' : '#EFF6FF',
-                          borderColor: '#BFDBFE'
-                        }
-                      ]}
-                      accessibilityRole="button"
-                    >
-                      {polishMutation.isPending ? (
-                        <ActivityIndicator size="small" color="#0052CC" />
-                      ) : (
-                        <Sparkles size={14} strokeWidth={2.2} color="#0052CC" />
-                      )}
-                      <Text style={styles.polishBtnText}>
-                        {polishMutation.isPending
-                          ? 'Polishing with DeepSeek AI...'
-                          : 'Clean up with DeepSeek AI'}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                ) : null}
+                {detailsHint ? <Text style={styles.hintError}>{detailsHint}</Text> : null}
               </View>
             </View>
           ) : null}
 
           {step === 2 ? (
             <View style={styles.section}>
+              <Text style={[styles.title, { color: titleColor }]}>Region &amp; Contact</Text>
+
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: titleColor }]}>Country *</Text>
+                <View style={styles.chipWrap}>
+                  {COUNTRIES.map((item) => {
+                    const selected = country === item.name;
+                    return (
+                      <TouchableOpacity
+                        key={item.name}
+                        onPress={() => {
+                          lightTap();
+                          hasLocalEditsRef.current = true;
+                          setCountry(item.name);
+                          setCurrencyCode(item.defaultCurrency);
+                        }}
+                        style={[
+                          styles.industryChip,
+                          selected
+                            ? styles.industryChipActive
+                            : { backgroundColor: surface, borderColor }
+                        ]}
+                        accessibilityRole="button"
+                      >
+                        <Text
+                          style={[
+                            styles.industryChipText,
+                            { color: selected ? '#FFFFFF' : secondaryColor }
+                          ]}
+                        >
+                          {item.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: titleColor }]}>Currency *</Text>
+                <View style={styles.chipWrap}>
+                  {CURRENCIES.map((code) => {
+                    const selected = currencyCode === code;
+                    return (
+                      <TouchableOpacity
+                        key={code}
+                        onPress={() => {
+                          lightTap();
+                          hasLocalEditsRef.current = true;
+                          setCurrencyCode(code);
+                        }}
+                        style={[
+                          styles.industryChip,
+                          selected
+                            ? styles.industryChipActive
+                            : { backgroundColor: surface, borderColor }
+                        ]}
+                        accessibilityRole="button"
+                      >
+                        <Text
+                          style={[
+                            styles.industryChipText,
+                            { color: selected ? '#FFFFFF' : secondaryColor }
+                          ]}
+                        >
+                          {code}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: titleColor }]}>City *</Text>
+                <TextInput
+                  value={city}
+                  onChangeText={(text) => {
+                    hasLocalEditsRef.current = true;
+                    setCity(text);
+                  }}
+                  onBlur={() => markTouched('city')}
+                  placeholder="e.g. Coimbatore"
+                  placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
+                  style={[
+                    styles.singleInput,
+                    {
+                      backgroundColor: surface,
+                      borderColor: cityHint ? '#DC2626' : borderColor,
+                      color: titleColor
+                    }
+                  ]}
+                />
+                {cityHint ? <Text style={styles.hintError}>{cityHint}</Text> : null}
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: titleColor }]}>State *</Text>
+                <TextInput
+                  value={stateRegion}
+                  onChangeText={(text) => {
+                    hasLocalEditsRef.current = true;
+                    setStateRegion(text);
+                  }}
+                  onBlur={() => markTouched('state')}
+                  placeholder="e.g. Tamil Nadu"
+                  placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
+                  style={[
+                    styles.singleInput,
+                    {
+                      backgroundColor: surface,
+                      borderColor: stateHint ? '#DC2626' : borderColor,
+                      color: titleColor
+                    }
+                  ]}
+                />
+                {stateHint ? <Text style={styles.hintError}>{stateHint}</Text> : null}
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <View style={styles.optionalLabelRow}>
+                  <Text style={[styles.label, { color: titleColor }]}>
+                    Business Phone (Optional)
+                  </Text>
+                  <Text style={[styles.laterHelperText, { color: secondaryColor }]}>
+                    You can add this later
+                  </Text>
+                </View>
+                <TextInput
+                  value={businessPhone}
+                  onChangeText={(text) => {
+                    hasLocalEditsRef.current = true;
+                    setBusinessPhone(text);
+                  }}
+                  onBlur={() => markTouched('businessPhone')}
+                  placeholder="e.g. +91 98765 43210"
+                  placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
+                  keyboardType="phone-pad"
+                  style={[
+                    styles.singleInput,
+                    {
+                      backgroundColor: surface,
+                      borderColor: phoneHint ? '#DC2626' : borderColor,
+                      color: titleColor
+                    }
+                  ]}
+                />
+                {phoneHint ? <Text style={styles.hintError}>{phoneHint}</Text> : null}
+              </View>
+            </View>
+          ) : null}
+
+          {step === 3 ? (
+            <View style={styles.section}>
               <Text style={[styles.title, { color: titleColor }]}>
-                Language &amp; Billing Preferences
-              </Text>
-              <Text style={[styles.subtitle, { color: secondaryColor }]}>
-                Choose how Jeenu talks to your customers and invoices in INR (₹).
+                Billing &amp; AI Preferences
               </Text>
 
               <View style={styles.fieldGroup}>
                 <Text style={[styles.label, { color: titleColor }]}>
-                  Preferred AI Language
+                  Preferred AI Language *
                 </Text>
                 <View style={styles.langStack}>
                   {LANGUAGES.map((lang) => {
@@ -956,6 +1481,7 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
                         key={lang.code}
                         onPress={() => {
                           lightTap();
+                          hasLocalEditsRef.current = true;
                           setPreferredLanguage(lang.code);
                         }}
                         style={[
@@ -989,68 +1515,32 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
               </View>
 
               <View style={styles.fieldGroup}>
-                <Text style={[styles.label, { color: titleColor }]}>
-                  City / Address (Optional)
-                </Text>
-                <TextInput
-                  value={businessAddress}
-                  onChangeText={setBusinessAddress}
-                  placeholder="e.g. Gandhipuram, Coimbatore"
-                  placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
-                  style={[
-                    styles.singleInput,
-                    { backgroundColor: surface, borderColor, color: titleColor }
-                  ]}
-                />
-              </View>
-
-              <View style={styles.fieldGroup}>
-                <Text style={[styles.label, { color: titleColor }]}>
-                  GSTIN (Optional)
-                </Text>
-                <TextInput
-                  value={gstin}
-                  onChangeText={setGstin}
-                  placeholder="22AAAAA0000A1Z5"
-                  placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
-                  autoCapitalize="characters"
-                  maxLength={15}
-                  style={[
-                    styles.singleInput,
-                    { backgroundColor: surface, borderColor, color: titleColor }
-                  ]}
-                />
-              </View>
-            </View>
-          ) : null}
-
-          {step === 3 ? (
-            <View style={styles.section}>
-              <Text style={[styles.title, { color: titleColor }]}>
-                Direct ₹0-Fee UPI Collection
-              </Text>
-              <Text style={[styles.subtitle, { color: secondaryColor }]}>
-                Add your UPI ID so Jeenu can send payment links straight to your bank
-                account on WhatsApp.
-              </Text>
-
-              <View style={styles.fieldGroup}>
-                <Text style={[styles.label, { color: titleColor }]}>
-                  Business UPI ID (Optional)
-                </Text>
+                <View style={styles.optionalLabelRow}>
+                  <Text style={[styles.label, { color: titleColor }]}>
+                    UPI ID (Optional)
+                  </Text>
+                  <Text style={[styles.laterHelperText, { color: secondaryColor }]}>
+                    You can add this later
+                  </Text>
+                </View>
                 <View
                   style={[
                     styles.upiInputWrap,
-                    { backgroundColor: surface, borderColor }
+                    {
+                      backgroundColor: surface,
+                      borderColor: upiHint ? '#DC2626' : borderColor
+                    }
                   ]}
                 >
                   <IndianRupee size={16} strokeWidth={2.2} color="#16A34A" />
                   <TextInput
                     value={upiId}
                     onChangeText={(text) => {
+                      hasLocalEditsRef.current = true;
                       setUpiId(text);
-                      if (stepError) setStepError(null);
+                      if (submitError) setSubmitError(null);
                     }}
+                    onBlur={() => markTouched('upiId')}
                     placeholder="e.g. srimurugan@okaxis"
                     placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
                     autoCapitalize="none"
@@ -1059,6 +1549,122 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
                     style={[styles.upiInputField, { color: titleColor }]}
                   />
                 </View>
+                {upiHint ? <Text style={styles.hintError}>{upiHint}</Text> : null}
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <View style={styles.optionalLabelRow}>
+                  <Text style={[styles.label, { color: titleColor }]}>
+                    GSTIN / Tax ID (Optional)
+                  </Text>
+                  <Text style={[styles.laterHelperText, { color: secondaryColor }]}>
+                    You can add this later
+                  </Text>
+                </View>
+                <TextInput
+                  value={taxId}
+                  onChangeText={(text) => {
+                    hasLocalEditsRef.current = true;
+                    setTaxId(text.toUpperCase());
+                  }}
+                  placeholder="e.g. 22AAAAA0000A1Z5"
+                  placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
+                  autoCapitalize="characters"
+                  maxLength={32}
+                  style={[
+                    styles.singleInput,
+                    { backgroundColor: surface, borderColor, color: titleColor }
+                  ]}
+                />
+              </View>
+
+              <View
+                style={[
+                  styles.bankCard,
+                  { backgroundColor: surface, borderColor: bankHint ? '#DC2626' : borderColor }
+                ]}
+              >
+                <View style={styles.optionalLabelRow}>
+                  <Text style={[styles.label, { color: titleColor }]}>
+                    Bank Details (Optional)
+                  </Text>
+                  <Text style={[styles.laterHelperText, { color: secondaryColor }]}>
+                    You can add this later
+                  </Text>
+                </View>
+
+                <TextInput
+                  value={bankAccountHolder}
+                  onChangeText={(text) => {
+                    hasLocalEditsRef.current = true;
+                    setBankAccountHolder(text);
+                    if (submitError) setSubmitError(null);
+                  }}
+                  onBlur={() => markTouched('bank')}
+                  placeholder="Account Holder Name"
+                  placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
+                  style={[
+                    styles.bankInput,
+                    { backgroundColor: cardBg, borderColor, color: titleColor }
+                  ]}
+                />
+
+                <TextInput
+                  value={bankName}
+                  onChangeText={(text) => {
+                    hasLocalEditsRef.current = true;
+                    setBankName(text);
+                    if (submitError) setSubmitError(null);
+                  }}
+                  onBlur={() => markTouched('bank')}
+                  placeholder="Bank Name (e.g. State Bank of India)"
+                  placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
+                  style={[
+                    styles.bankInput,
+                    { backgroundColor: cardBg, borderColor, color: titleColor }
+                  ]}
+                />
+
+                <View style={styles.bankSplitRow}>
+                  <TextInput
+                    value={bankAccountNumber}
+                    onChangeText={(text) => {
+                      hasLocalEditsRef.current = true;
+                      setBankAccountNumber(text.replace(/[^0-9]/g, ''));
+                      if (submitError) setSubmitError(null);
+                    }}
+                    onBlur={() => markTouched('bank')}
+                    placeholder="Account Number"
+                    placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
+                    keyboardType="number-pad"
+                    maxLength={20}
+                    style={[
+                      styles.bankInput,
+                      styles.bankSplitAccount,
+                      { backgroundColor: cardBg, borderColor, color: titleColor }
+                    ]}
+                  />
+                  <TextInput
+                    value={bankIfscCode}
+                    onChangeText={(text) => {
+                      hasLocalEditsRef.current = true;
+                      setBankIfscCode(text.toUpperCase());
+                      if (submitError) setSubmitError(null);
+                    }}
+                    onBlur={() => markTouched('bank')}
+                    placeholder="IFSC Code"
+                    placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    maxLength={11}
+                    style={[
+                      styles.bankInput,
+                      styles.bankSplitIfsc,
+                      { backgroundColor: cardBg, borderColor, color: titleColor }
+                    ]}
+                  />
+                </View>
+                {bankHint ? <Text style={styles.hintError}>{bankHint}</Text> : null}
               </View>
 
               <View
@@ -1070,14 +1676,14 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
                 <View style={styles.skillPreviewHeader}>
                   <Sparkles size={16} strokeWidth={2.2} color="#0052CC" />
                   <Text style={[styles.skillPreviewTitle, { color: titleColor }]}>
-                    Jeenu will personalize these skills for {businessName.trim()}:
+                    What Jeenu AI will do for {trimmedBusinessName || 'your business'}:
                   </Text>
                 </View>
                 {[
-                  'Voice-to-GST Invoice Drafting (₹)',
-                  'Automated Direct UPI Due Follow-Ups',
-                  'Hot Lead Qualification & Replies',
-                  'Daily Business & Collection Brief'
+                  `Draft GST voice invoices in ${currencyCode} when you speak`,
+                  'Reply to WhatsApp & Instagram leads automatically',
+                  'Follow up on overdue bills with Direct UPI payment links',
+                  'Send you a daily sales & collection brief every morning'
                 ].map((skillLabel) => (
                   <View key={skillLabel} style={styles.skillBulletRow}>
                     <View style={styles.skillBulletDot} />
@@ -1090,38 +1696,101 @@ export function OnboardingScreen({ onSkip }: OnboardingScreenProps): React.JSX.E
             </View>
           ) : null}
 
-          {stepError ? <Text style={styles.errorText}>{stepError}</Text> : null}
+          {submitError ? <Text style={styles.errorText}>{submitError}</Text> : null}
         </ScrollView>
 
         <View
           style={[
             styles.bottomBar,
-            { paddingBottom: Math.max(insets.bottom, 16) + 6, borderTopColor: borderColor }
+            {
+              paddingBottom: keyboardVisible ? 10 : Math.max(insets.bottom, 16) + 6,
+              borderTopColor: borderColor
+            }
           ]}
         >
+          {step === 1 && !onboardingMutation.isPending ? (
+            <TouchableOpacity
+              activeOpacity={0.86}
+              onPress={() => void toggleVoiceInput()}
+              style={[
+                styles.bottomMicBtn,
+                listening
+                  ? styles.bottomMicBtnActive
+                  : {
+                      backgroundColor: isDark ? '#1E3A8A' : '#EFF6FF',
+                      borderColor: '#93C5FD'
+                    }
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={listening ? 'Stop voice input' : 'Start voice input'}
+            >
+              <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
+                {listening ? (
+                  <Square size={18} strokeWidth={2} color="#FFFFFF" fill="#FFFFFF" />
+                ) : (
+                  <Mic
+                    size={20}
+                    strokeWidth={2.2}
+                    color={isDark ? '#DBEAFE' : '#0052CC'}
+                  />
+                )}
+              </Animated.View>
+              <Text
+                style={[
+                  styles.bottomMicBtnText,
+                  {
+                    color: listening
+                      ? '#FFFFFF'
+                      : isDark
+                        ? '#DBEAFE'
+                        : '#0052CC'
+                  }
+                ]}
+              >
+                {listening ? 'Stop Listening' : 'Tap to Speak'}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+
           {onboardingMutation.isPending ? (
             <View style={styles.loadingBanner}>
               <ActivityIndicator size="small" color="#FFFFFF" />
               <Text style={styles.ctaButtonText}>
-                Setting up Jeenu skills for your business...
+                Setting up Jeenora AI...
               </Text>
             </View>
           ) : (
             <TouchableOpacity
-              activeOpacity={0.88}
+              disabled={!isCurrentStepValid || onboardingMutation.isPending}
+              activeOpacity={isCurrentStepValid ? 0.88 : 1}
               onPress={handleNext}
-              style={styles.ctaButton}
+              style={[
+                styles.ctaButton,
+                {
+                  backgroundColor: isCurrentStepValid ? '#0052CC' : disabledBg
+                }
+              ]}
               accessibilityRole="button"
+              accessibilityState={{ disabled: !isCurrentStepValid }}
             >
-              <Text style={styles.ctaButtonText}>
-                {step < 3 ? 'Continue' : 'Launch Jeenu AI'}
+              <Text
+                style={[
+                  styles.ctaButtonText,
+                  { color: isCurrentStepValid ? '#FFFFFF' : disabledText }
+                ]}
+              >
+                {step < 3 ? 'Continue' : 'Launch Jeenora AI'}
               </Text>
-              <ArrowRight size={17} strokeWidth={2.2} color="#FFFFFF" />
+              <ArrowRight
+                size={17}
+                strokeWidth={2.2}
+                color={isCurrentStepValid ? '#FFFFFF' : disabledText}
+              />
             </TouchableOpacity>
           )}
         </View>
       </KeyboardAvoidingView>
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -1145,13 +1814,8 @@ const styles = StyleSheet.create({
     gap: 8
   },
   headerBrandText: {
-    fontSize: 15,
+    fontSize: rf(15.5),
     fontWeight: '700'
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12
   },
   backBtn: {
     width: 38,
@@ -1170,6 +1834,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6
   },
+  headerRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8
+  },
+  syncLabel: {
+    fontSize: rf(12),
+    fontWeight: '600'
+  },
   stepDot: {
     width: 6,
     height: 6,
@@ -1177,44 +1850,72 @@ const styles = StyleSheet.create({
     backgroundColor: '#0052CC'
   },
   stepPillText: {
-    fontSize: 11.5,
+    fontSize: rf(12),
     fontWeight: '700',
     color: '#0052CC'
   },
-  skipText: {
-    fontSize: 13,
+  progressSection: {
+    paddingHorizontal: 18,
+    paddingBottom: 10,
+    gap: 5
+  },
+  progressTrack: {
+    height: 6,
+    width: '100%',
+    borderRadius: 999,
+    overflow: 'hidden'
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 999,
+    backgroundColor: '#0052CC'
+  },
+  progressCaption: {
+    fontSize: rf(12),
     fontWeight: '600'
+  },
+  optionalLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6
+  },
+  laterHelperText: {
+    fontSize: rf(12),
+    fontWeight: '500'
   },
   scrollContent: {
     paddingHorizontal: 20,
     paddingTop: 8,
-    paddingBottom: 24
+    paddingBottom: 20
   },
   section: {
-    gap: 16
+    gap: 14
   },
   title: {
-    fontSize: 22,
+    fontSize: rf(20.5),
     fontWeight: '700',
-    lineHeight: 28
-  },
-  subtitle: {
-    fontSize: 13.5,
-    lineHeight: 19
+    lineHeight: rf(27)
   },
   fieldGroup: {
-    gap: 8
+    gap: 6
   },
   label: {
-    fontSize: 13,
+    fontSize: rf(13.5),
     fontWeight: '600'
+  },
+  hintError: {
+    fontSize: rf(12),
+    color: '#DC2626',
+    marginTop: 2
   },
   singleInput: {
     height: 48,
     borderRadius: 14,
     borderWidth: 1.2,
     paddingHorizontal: 14,
-    fontSize: 14.5
+    fontSize: rf(15)
   },
   chipWrap: {
     flexDirection: 'row',
@@ -1232,14 +1933,8 @@ const styles = StyleSheet.create({
     borderColor: '#0052CC'
   },
   industryChipText: {
-    fontSize: 12.5,
+    fontSize: rf(13),
     fontWeight: '600'
-  },
-  detailsHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8
   },
   speechLangRow: {
     flexDirection: 'row',
@@ -1251,102 +1946,50 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     borderWidth: 1,
     paddingHorizontal: 10,
-    paddingVertical: 4
+    paddingVertical: 5
   },
   speechLangText: {
-    fontSize: 11.5,
+    fontSize: rf(12),
     fontWeight: '600'
-  },
-  micBtn: {
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6
-  },
-  micBtnIdle: {
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE'
-  },
-  micBtnListening: {
-    backgroundColor: '#DC2626'
-  },
-  micBtnText: {
-    fontSize: 12,
-    fontWeight: '700'
   },
   textAreaWrap: {
     borderRadius: 16,
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    minHeight: 124,
+    paddingVertical: 12,
+    minHeight: 132,
     justifyContent: 'space-between',
     gap: 10
   },
   textAreaInput: {
-    fontSize: 14,
-    lineHeight: 20,
-    minHeight: 92,
+    fontSize: rf(15),
+    lineHeight: rf(22),
+    minHeight: 96,
     padding: 0
   },
   waveStrip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FEF2F2',
     borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    gap: 10,
-    borderWidth: 1,
-    borderColor: '#FECACA'
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 12,
+    borderWidth: 1
   },
   waveBarsGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 24,
+    height: 26,
     gap: 3
   },
   waveBar: {
     width: 3,
-    height: 22,
+    height: 24,
     borderRadius: 2
   },
   waveStatusText: {
     flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#991B1B'
-  },
-  waveStopPill: {
-    backgroundColor: '#DC2626',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4
-  },
-  waveStopText: {
-    color: '#FFFFFF',
-    fontSize: 11.5,
-    fontWeight: '700'
-  },
-  polishRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end'
-  },
-  polishBtn: {
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6
-  },
-  polishBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#0052CC'
+    fontSize: rf(12.5),
+    fontWeight: '600'
   },
   langStack: {
     gap: 10
@@ -1361,11 +2004,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between'
   },
   langTitle: {
-    fontSize: 14.5,
+    fontSize: rf(15),
     fontWeight: '700'
   },
   langSub: {
-    fontSize: 12,
+    fontSize: rf(12.5),
     marginTop: 2
   },
   upiInputWrap: {
@@ -1379,8 +2022,31 @@ const styles = StyleSheet.create({
   },
   upiInputField: {
     flex: 1,
-    fontSize: 14.5,
+    fontSize: rf(15),
     paddingVertical: 0
+  },
+  bankCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    gap: 10
+  },
+  bankInput: {
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: rf(14.5)
+  },
+  bankSplitRow: {
+    flexDirection: 'row',
+    gap: 8
+  },
+  bankSplitAccount: {
+    flex: 1.3
+  },
+  bankSplitIfsc: {
+    flex: 1
   },
   skillPreviewCard: {
     borderRadius: 16,
@@ -1396,7 +2062,7 @@ const styles = StyleSheet.create({
   },
   skillPreviewTitle: {
     flex: 1,
-    fontSize: 13,
+    fontSize: rf(13.5),
     fontWeight: '700'
   },
   skillBulletRow: {
@@ -1411,24 +2077,42 @@ const styles = StyleSheet.create({
     backgroundColor: '#16A34A'
   },
   skillBulletText: {
-    fontSize: 12.5,
+    fontSize: rf(13),
     fontWeight: '500'
   },
   errorText: {
-    fontSize: 12.5,
+    fontSize: rf(13),
     color: '#DC2626',
     marginTop: 12
   },
   bottomBar: {
     paddingHorizontal: 20,
     paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 10
+  },
+  bottomMicBtn: {
+    width: '100%',
+    height: 52,
+    borderRadius: 26,
+    borderWidth: 1.4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10
+  },
+  bottomMicBtnActive: {
+    backgroundColor: '#DC2626',
+    borderColor: '#DC2626'
+  },
+  bottomMicBtnText: {
+    fontSize: rf(15.5),
+    fontWeight: '700'
   },
   ctaButton: {
     width: '100%',
     height: 52,
     borderRadius: 26,
-    backgroundColor: '#0052CC',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1446,7 +2130,7 @@ const styles = StyleSheet.create({
   },
   ctaButtonText: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: rf(15.5),
     fontWeight: '700'
   }
 });

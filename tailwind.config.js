@@ -29,12 +29,12 @@ module.exports = {
         'jeenu-tick': '#53BDEB'
       },
       fontFamily: {
-        sans: ['System'],
-        'sans-medium': ['System'],
-        'sans-semibold': ['System'],
-        'sans-bold': ['System'],
-        heading: ['System'],
-        'heading-bold': ['System']
+        sans: ['Inter_400Regular'],
+        'sans-medium': ['Inter_500Medium'],
+        'sans-semibold': ['Inter_600SemiBold'],
+        'sans-bold': ['Inter_700Bold'],
+        heading: ['Inter_600SemiBold'],
+        'heading-bold': ['Inter_700Bold']
       }
     }
   },

@@ -5,27 +5,38 @@ import {
   FileText,
   Flame,
   IndianRupee,
+  Megaphone,
+  MessageSquare,
+  Plug,
   Send,
   Sparkles,
   Users
 } from 'lucide-react-native';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   Text,
   TextInput,
   View
 } from 'react-native';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
+import { launchOAuthFlow } from '../../native/oauthBrowser';
 import { billingService } from '../../services/billingService';
+import { integrationsService } from '../../services/integrationsService';
+import { jeenuService } from '../../services/jeenuService';
 import { leadService } from '../../services/leadService';
 import { recoveryService } from '../../services/recoveryService';
 import { tenantService } from '../../services/tenantService';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
+import { CARD_ELEVATION, DESIGN_TOKENS } from '../../theme/tokens';
+import { useAppTheme } from '../../theme/useAppTheme';
 import type { Invoice, VoiceParseDraft } from '../../types/billing.types';
+import type { IntegrationAuthType } from '../../types/integrations.types';
+import type { MetaAdCampaignResult } from '../../types/jeenu.types';
 import type { Lead } from '../../types/lead.types';
 import type { RecoveryDueItem } from '../../types/recovery.types';
 import type { DashboardSummary } from '../../types/tenant.types';
@@ -70,6 +81,18 @@ export type SkillCardData =
       draft: VoiceParseDraft;
     }
   | {
+      skill: 'metaAdCampaign';
+      result: MetaAdCampaignResult;
+      pendingActionId?: string | null;
+    }
+  | {
+      skill: 'socialPostPreview';
+      pendingActionId?: string | null;
+      displayName: string;
+      actionName: string;
+      payload: Record<string, unknown>;
+    }
+  | {
       skill: 'overdueDues';
       dues: RecoveryDueItem[];
       overdueTotalPaise: string;
@@ -78,6 +101,26 @@ export type SkillCardData =
   | {
       skill: 'sendUpiLinks';
       dues: RecoveryDueItem[];
+    }
+  | {
+      skill: 'connectApp';
+      appKey: string;
+      displayName: string;
+      description: string;
+      authType: IntegrationAuthType;
+      hasPlatformCredentials: boolean;
+      requestedGoal: string | null;
+    }
+  | {
+      skill: 'actionIdeas';
+      topic: string;
+      ideas: Array<{
+        title: string;
+        impact: string;
+        steps: string[];
+        appRequired?: string | null;
+        promptToExecute: string;
+      }>;
     };
 
 export interface SkillActionCardProps {
@@ -89,10 +132,23 @@ export interface SkillActionCardProps {
   onOpenInvoice: (invoiceId: string) => void;
   onOpenDues: () => void;
   onOpenConnections: () => void;
+  onOpenApps?: (appKey?: string, autoConnect?: boolean) => void;
+  onRunPrompt?: (prompt: string) => void;
   onMutationComplete?: () => void;
 }
 
 const PRESET_CATEGORIES = ['Hardware Shops', 'Textiles', 'Electricals', 'Clinics'];
+
+function getShopInitials(name?: string): string {
+  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) {
+    return 'SM';
+  }
+  if (parts.length === 1) {
+    return (parts[0] ?? 'SM').slice(0, 2).toUpperCase();
+  }
+  return `${parts[0]?.[0] ?? ''}${parts[1]?.[0] ?? ''}`.toUpperCase();
+}
 
 export function SkillActionCard({
   data,
@@ -103,10 +159,30 @@ export function SkillActionCard({
   onOpenInvoice,
   onOpenDues,
   onOpenConnections,
+  onOpenApps,
+  onRunPrompt,
   onMutationComplete
 }: SkillActionCardProps): React.JSX.Element {
+  const queryClient = useQueryClient();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
+  const activeTenant = useTenantStore((s) => s.activeTenant);
   const showToast = useToastStore((s) => s.showToast);
+  const { colors, isDark } = useAppTheme();
+
+  const cardSurfaceStyle = [
+    CARD_ELEVATION,
+    { backgroundColor: colors.surface, borderColor: colors.border }
+  ];
+  const nestedBoxStyle = {
+    backgroundColor: isDark ? colors.elevated : '#F8FAFC',
+    borderColor: colors.border
+  };
+  const softBlueBg = isDark ? '#172554' : '#EFF6FF';
+  const softBlueBorder = isDark ? '#1E40AF' : '#BFDBFE';
+  const softGreenBg = isDark ? '#14532D' : '#DCFCE7';
+  const softGreenText = isDark ? '#86EFAC' : '#15803D';
+  const softAmberBg = isDark ? '#451A03' : '#FEF3C7';
+  const softAmberText = isDark ? '#FDE68A' : '#B45309';
 
   const upiQuery = useQuery({
     queryKey: ['upi-config', activeTenantId],
@@ -143,13 +219,597 @@ export function SkillActionCard({
   const [markingPaidId, setMarkingPaidId] = useState<string | null>(null);
   const [sendingAllUpi, setSendingAllUpi] = useState(false);
 
+  const [metaAdStatus, setMetaAdStatus] = useState<'PAUSED' | 'ACTIVE' | 'DRAFT'>(
+    data.skill === 'metaAdCampaign' ? data.result.status : 'DRAFT'
+  );
+  const [metaAdBusy, setMetaAdBusy] = useState(false);
+  const [connectAppBusy, setConnectAppBusy] = useState(false);
+  const [connectAppConnected, setConnectAppConnected] = useState(false);
+  const [socialPostBusy, setSocialPostBusy] = useState(false);
+  const [socialPostApproved, setSocialPostApproved] = useState(false);
+
+  if (data.skill === 'connectApp') {
+    const handleQuickConnect = async (): Promise<void> => {
+      if (connectAppBusy || connectAppConnected) {
+        return;
+      }
+      lightTap();
+      if (data.authType !== 'OAUTH2') {
+        if (onOpenApps) {
+          onOpenApps(data.appKey, true);
+        } else {
+          onOpenConnections();
+        }
+        return;
+      }
+
+      setConnectAppBusy(true);
+      try {
+        const res = await integrationsService.connectApp(data.appKey);
+        if (res.mode === 'CONNECTED') {
+          setConnectAppConnected(true);
+          successPulse();
+          void queryClient.invalidateQueries({
+            queryKey: ['integrations-catalog', activeTenantId]
+          });
+          onMutationComplete?.();
+          showToast({
+            type: 'success',
+            message: `${data.displayName} connected successfully`
+          });
+          return;
+        }
+
+        const result = await launchOAuthFlow(res.authUrl || res.authorizationUrl);
+        void queryClient.invalidateQueries({
+          queryKey: ['integrations-catalog', activeTenantId]
+        });
+        if (result.status === 'connected') {
+          setConnectAppConnected(true);
+          successPulse();
+          onMutationComplete?.();
+          showToast({
+            type: 'success',
+            message: `${data.displayName} connected successfully`
+          });
+        } else if (result.status === 'error') {
+          errorPulse();
+          showToast({
+            type: 'error',
+            message: result.reason ?? `Unable to connect ${data.displayName}`
+          });
+        }
+      } catch (error) {
+        errorPulse();
+        showToast({
+          type: 'error',
+          message:
+            error instanceof Error
+              ? error.message
+              : `Unable to start ${data.displayName} connection`
+        });
+      } finally {
+        setConnectAppBusy(false);
+      }
+    };
+
+    return (
+      <View
+        style={cardSurfaceStyle}
+        className="mt-2 gap-3 rounded-2xl border p-3.5"
+      >
+        <View className="flex-row items-center justify-between gap-2">
+          <View className="flex-1 flex-row items-center gap-2">
+            <View
+              style={{ backgroundColor: softBlueBg }}
+              className="h-8 w-8 items-center justify-center rounded-lg"
+            >
+              <Plug size={16} strokeWidth={2} color={isDark ? '#60A5FA' : DESIGN_TOKENS.primary} />
+            </View>
+            <Text
+              numberOfLines={1}
+              style={{ fontSize: 13.5, fontWeight: '700', color: colors.textPrimary }}
+              className="flex-1"
+            >
+              Connect {data.displayName}
+            </Text>
+          </View>
+          <View
+            style={{ backgroundColor: connectAppConnected ? softGreenBg : softAmberBg }}
+            className="rounded-full px-2.5 py-0.5"
+          >
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: '700',
+                color: connectAppConnected ? softGreenText : softAmberText
+              }}
+            >
+              {connectAppConnected ? 'Connected' : 'Setup Needed'}
+            </Text>
+          </View>
+        </View>
+
+        <Text style={{ fontSize: 12.5, lineHeight: 18, color: colors.textSecondary }}>
+          {data.description}
+        </Text>
+
+        {!connectAppConnected ? (
+          <View className="flex-row gap-2">
+            <Pressable
+              onPress={() => void handleQuickConnect()}
+              disabled={connectAppBusy}
+              className="min-h-[42px] flex-1 flex-row items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-3"
+              accessibilityRole="button"
+            >
+              {connectAppBusy ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <>
+                  <ArrowUpRight size={14} strokeWidth={2} color="#FFFFFF" />
+                  <Text style={{ fontSize: 12.5, fontWeight: '600' }} className="text-white">
+                    {data.authType === 'OAUTH2'
+                      ? `Connect ${data.displayName}`
+                      : `Add ${data.displayName} Key`}
+                  </Text>
+                </>
+              )}
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                lightTap();
+                if (onOpenApps) {
+                  onOpenApps(data.appKey, false);
+                } else {
+                  onOpenConnections();
+                }
+              }}
+              style={nestedBoxStyle}
+              className="min-h-[42px] items-center justify-center rounded-xl border px-3.5"
+              accessibilityRole="button"
+            >
+              <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.textPrimary }}>
+                Apps
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
+  if (data.skill === 'actionIdeas') {
+    return (
+      <View className="mt-1 gap-2.5">
+        <View className="flex-row items-center gap-1.5 px-0.5">
+          <Sparkles size={15} strokeWidth={2.2} color={isDark ? '#60A5FA' : DESIGN_TOKENS.primary} />
+          <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.textPrimary }}>
+            Quick Growth Actions
+          </Text>
+        </View>
+
+        {data.ideas.map((idea, idx) => {
+          const isMessaging = /whatsapp|reminder|message|sms/i.test(
+            `${idea.title} ${idea.appRequired ?? ''}`
+          );
+          const isAds = /ad|meta|instagram|facebook|boost|promo/i.test(
+            `${idea.title} ${idea.appRequired ?? ''}`
+          );
+          const badgeBg = isMessaging ? softGreenBg : isAds ? softBlueBg : softAmberBg;
+
+          return (
+            <View
+              key={`${idea.title}-${idx}`}
+              style={cardSurfaceStyle}
+              className="flex-row items-center gap-3 rounded-2xl border p-3.5"
+            >
+              <View
+                style={{ backgroundColor: badgeBg }}
+                className="h-11 w-11 items-center justify-center rounded-xl"
+              >
+                {isMessaging ? (
+                  <MessageSquare size={20} strokeWidth={2} color="#16A34A" />
+                ) : isAds ? (
+                  <Megaphone size={20} strokeWidth={2} color="#2563EB" />
+                ) : (
+                  <Sparkles size={20} strokeWidth={2} color="#D97706" />
+                )}
+              </View>
+
+              <View className="flex-1 gap-0.5">
+                <Text
+                  numberOfLines={1}
+                  style={{ fontSize: 14, fontWeight: '700', color: colors.textPrimary }}
+                >
+                  {idea.title}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={{ fontSize: 12.2, color: colors.textMuted }}
+                >
+                  {idea.impact}
+                </Text>
+              </View>
+
+              {onRunPrompt ? (
+                <Pressable
+                  onPress={() => {
+                    lightTap();
+                    onRunPrompt(idea.promptToExecute);
+                  }}
+                  style={{ backgroundColor: softBlueBg }}
+                  className="min-h-[36px] flex-row items-center justify-center rounded-full px-3.5"
+                  accessibilityRole="button"
+                >
+                  <Text
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: '700',
+                      color: isDark ? '#60A5FA' : '#2563EB'
+                    }}
+                  >
+                    Run →
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          );
+        })}
+      </View>
+    );
+  }
+
+  if (data.skill === 'socialPostPreview') {
+    const caption =
+      typeof data.payload['message'] === 'string'
+        ? data.payload['message']
+        : typeof data.payload['caption'] === 'string'
+          ? data.payload['caption']
+          : typeof data.payload['text'] === 'string'
+            ? data.payload['text']
+            : JSON.stringify(data.payload);
+
+    const handleApproveSocialPost = async (): Promise<void> => {
+      if (!data.pendingActionId || socialPostBusy || socialPostApproved) {
+        return;
+      }
+      lightTap();
+      setSocialPostBusy(true);
+      try {
+        await jeenuService.approveAction({
+          pendingActionId: data.pendingActionId,
+          decision: 'APPROVE'
+        });
+        setSocialPostApproved(true);
+        successPulse();
+        onMutationComplete?.();
+        showToast({
+          type: 'success',
+          message: `${data.displayName} published successfully`
+        });
+      } catch (error) {
+        errorPulse();
+        showToast({
+          type: 'error',
+          message:
+            error instanceof Error ? error.message : 'Failed to publish post'
+        });
+      } finally {
+        setSocialPostBusy(false);
+      }
+    };
+
+    const businessLabel = activeTenant?.businessName?.trim() || 'Your Shop';
+    return (
+      <View
+        style={cardSurfaceStyle}
+        className="mt-1 gap-3 rounded-2xl border p-4"
+      >
+        <View className="flex-row items-center justify-between gap-2">
+          <Text style={{ fontSize: 15, fontWeight: '700', color: colors.textPrimary }}>
+            {data.displayName} Preview
+          </Text>
+          <View
+            style={{ backgroundColor: socialPostApproved ? softGreenBg : softAmberBg }}
+            className="flex-row items-center gap-1.5 rounded-full px-2.5 py-1"
+          >
+            <View
+              className={`h-1.5 w-1.5 rounded-full ${
+                socialPostApproved ? 'bg-[#16A34A]' : 'bg-[#D97706]'
+              }`}
+            />
+            <Text
+              style={{
+                fontSize: 11.5,
+                fontWeight: '700',
+                color: socialPostApproved ? softGreenText : softAmberText
+              }}
+            >
+              {socialPostApproved ? 'Live' : 'Approval Needed'}
+            </Text>
+          </View>
+        </View>
+
+        <View style={nestedBoxStyle} className="gap-2 rounded-xl border p-3">
+          <View className="flex-row items-center gap-2">
+            <View className="h-7 w-7 items-center justify-center rounded-full bg-[#2563EB]">
+              <Text style={{ fontSize: 11, fontWeight: '700' }} className="text-white">
+                {getShopInitials(businessLabel)}
+              </Text>
+            </View>
+            <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.textSecondary }}>
+              {businessLabel} • {data.actionName}
+            </Text>
+          </View>
+          <Text style={{ fontSize: 13.5, lineHeight: 19, color: colors.textPrimary }}>
+            {caption}
+          </Text>
+        </View>
+
+        {!socialPostApproved ? (
+          <View className="flex-row gap-2.5">
+            {onRunPrompt ? (
+              <Pressable
+                onPress={() => {
+                  lightTap();
+                  onRunPrompt(`Edit this ${data.displayName} post draft`);
+                }}
+                style={nestedBoxStyle}
+                className="min-h-[42px] items-center justify-center rounded-xl border px-4"
+                accessibilityRole="button"
+              >
+                <Text style={{ fontSize: 13.5, fontWeight: '600', color: colors.textPrimary }}>
+                  Edit
+                </Text>
+              </Pressable>
+            ) : null}
+
+            <Pressable
+              onPress={() => void handleApproveSocialPost()}
+              disabled={socialPostBusy || !data.pendingActionId}
+              className="min-h-[42px] flex-1 flex-row items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-4"
+              accessibilityRole="button"
+            >
+              {socialPostBusy ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <>
+                  <CheckCircle2 size={16} strokeWidth={2.2} color="#FFFFFF" />
+                  <Text style={{ fontSize: 13.5, fontWeight: '700' }} className="text-white">
+                    Approve &amp; Launch
+                  </Text>
+                </>
+              )}
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
+  if (data.skill === 'metaAdCampaign') {
+    const { result, pendingActionId } = data;
+    const isLive = metaAdStatus === 'ACTIVE';
+    const businessLabel = activeTenant?.businessName?.trim() || 'Your Business';
+    const initials = getShopInitials(businessLabel);
+
+    const handleToggleCampaignStatus = async (): Promise<void> => {
+      if (metaAdBusy) {
+        return;
+      }
+      lightTap();
+      setMetaAdBusy(true);
+      try {
+        if (!isLive && pendingActionId) {
+          await jeenuService.approveAction({
+            pendingActionId,
+            decision: 'APPROVE'
+          });
+          setMetaAdStatus('ACTIVE');
+          successPulse();
+          onMutationComplete?.();
+          showToast({
+            type: 'success',
+            message: 'Meta Ad campaign approved and launched LIVE!'
+          });
+          return;
+        }
+
+        if (!result.campaignId) {
+          return;
+        }
+        const nextStatus: 'ACTIVE' | 'PAUSED' = isLive ? 'PAUSED' : 'ACTIVE';
+        const updated = await tenantService.updateMetaCampaignStatus(
+          result.campaignId,
+          nextStatus
+        );
+        setMetaAdStatus(updated.status);
+        successPulse();
+        onMutationComplete?.();
+        showToast({
+          type: 'success',
+          message:
+            updated.status === 'ACTIVE'
+              ? 'Meta Ad campaign is now LIVE!'
+              : 'Meta Ad campaign paused'
+        });
+      } catch (error) {
+        errorPulse();
+        showToast({
+          type: 'error',
+          message:
+            error instanceof Error ? error.message : 'Failed to update campaign status'
+        });
+      } finally {
+        setMetaAdBusy(false);
+      }
+    };
+
+    return (
+      <View
+        style={cardSurfaceStyle}
+        className="mt-1 gap-3.5 rounded-2xl border p-4"
+      >
+        <View className="flex-row items-center justify-between gap-2">
+          <Text
+            numberOfLines={1}
+            style={{ fontSize: 15.5, fontWeight: '700', color: colors.textPrimary }}
+            className="flex-1"
+          >
+            Meta Ad Preview
+          </Text>
+          <View
+            style={{ backgroundColor: isLive ? softGreenBg : softAmberBg }}
+            className="flex-row items-center gap-1.5 rounded-full px-2.5 py-1"
+          >
+            <View
+              className={`h-1.5 w-1.5 rounded-full ${
+                isLive ? 'bg-[#16A34A]' : 'bg-[#D97706]'
+              }`}
+            />
+            <Text
+              style={{
+                fontSize: 11.5,
+                fontWeight: '700',
+                color: isLive ? softGreenText : softAmberText
+              }}
+            >
+              {isLive ? 'Live' : 'Approval Needed'}
+            </Text>
+          </View>
+        </View>
+
+        <View style={nestedBoxStyle} className="gap-2 rounded-xl border p-3">
+          <View className="flex-row items-center gap-2">
+            <View className="h-7 w-7 items-center justify-center rounded-full bg-[#2563EB]">
+              <Text style={{ fontSize: 11, fontWeight: '700' }} className="text-white">
+                {initials}
+              </Text>
+            </View>
+            <Text
+              numberOfLines={1}
+              style={{ fontSize: 12.5, fontWeight: '600', color: colors.textSecondary }}
+              className="flex-1"
+            >
+              {businessLabel} • Sponsored
+            </Text>
+          </View>
+
+          <Text style={{ fontSize: 14, fontWeight: '700', lineHeight: 19, color: colors.textPrimary }}>
+            {result.draft.headline}
+          </Text>
+
+          {result.draft.primaryText ? (
+            <Text numberOfLines={2} style={{ fontSize: 12.5, lineHeight: 17, color: colors.textSecondary }}>
+              {result.draft.primaryText}
+            </Text>
+          ) : null}
+
+          <Text
+            style={{
+              fontSize: 12,
+              fontWeight: '500',
+              fontVariant: ['tabular-nums'],
+              color: colors.textMuted
+            }}
+          >
+            {result.draft.city} • ₹{result.draft.dailyBudgetInr}/day • {result.draft.targetAudience}
+          </Text>
+        </View>
+
+        {result.note ? (
+          <Text style={{ fontSize: 12, lineHeight: 16, color: colors.textMuted }}>
+            {result.note}
+          </Text>
+        ) : null}
+
+        {result.mode === 'NEEDS_CONNECTION' ? (
+          <Pressable
+            onPress={() => {
+              lightTap();
+              if (onOpenApps) {
+                onOpenApps('meta_ads', true);
+              } else {
+                onOpenConnections();
+              }
+            }}
+            className="min-h-[44px] flex-row items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-4"
+            accessibilityRole="button"
+          >
+            <ArrowUpRight size={15} strokeWidth={2.2} color="#FFFFFF" />
+            <Text style={{ fontSize: 13.5, fontWeight: '700' }} className="text-white">
+              Connect Meta Ads
+            </Text>
+          </Pressable>
+        ) : (
+          <View className="flex-row gap-2.5">
+            {onRunPrompt && !isLive ? (
+              <Pressable
+                onPress={() => {
+                  lightTap();
+                  onRunPrompt(
+                    `Edit Meta Ad "${result.draft.campaignName}": adjust budget or target area`
+                  );
+                }}
+                style={nestedBoxStyle}
+                className="min-h-[44px] items-center justify-center rounded-xl border px-5"
+                accessibilityRole="button"
+              >
+                <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.textPrimary }}>
+                  Edit
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {result.campaignId || pendingActionId ? (
+              <Pressable
+                onPress={() => void handleToggleCampaignStatus()}
+                disabled={metaAdBusy}
+                className={`min-h-[44px] flex-1 flex-row items-center justify-center gap-1.5 rounded-xl px-4 ${
+                  isLive ? 'bg-[#D97706]' : 'bg-[#2563EB]'
+                }`}
+                accessibilityRole="button"
+              >
+                {metaAdBusy ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <CheckCircle2 size={16} strokeWidth={2.2} color="#FFFFFF" />
+                    <Text style={{ fontSize: 13.5, fontWeight: '700' }} className="text-white">
+                      {isLive ? 'Pause Campaign' : 'Approve & Launch'}
+                    </Text>
+                  </>
+                )}
+              </Pressable>
+            ) : result.adsManagerUrl ? (
+              <Pressable
+                onPress={() => {
+                  lightTap();
+                  void Linking.openURL(result.adsManagerUrl!);
+                }}
+                className="min-h-[44px] flex-1 flex-row items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-4"
+                accessibilityRole="button"
+              >
+                <Text style={{ fontSize: 13.5, fontWeight: '700' }} className="text-white">
+                  Open Meta Ads Manager
+                </Text>
+                <ArrowUpRight size={14} strokeWidth={2.2} color="#FFFFFF" />
+              </Pressable>
+            ) : null}
+          </View>
+        )}
+      </View>
+    );
+  }
+
   if (data.skill === 'dailyBrief') {
     return (
-      <View className="mt-2 gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-3.5">
+      <View style={cardSurfaceStyle} className="mt-2 gap-3 rounded-2xl border p-3.5">
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center gap-1.5">
             <Sparkles size={15} strokeWidth={2} color="#2563EB" />
-            <Text style={{ fontSize: 13.5, fontWeight: '700' }} className="text-[#0F172A]">
+            <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.textPrimary }}>
               Today&apos;s Business Brief
             </Text>
           </View>
@@ -159,23 +819,28 @@ export function SkillActionCard({
         </View>
 
         <View className="flex-row flex-wrap gap-2">
-          <View className="min-w-[47%] flex-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
-            <Text style={{ fontSize: 11, fontWeight: '500' }} className="text-[#64748B]">
+          <View style={nestedBoxStyle} className="min-w-[47%] flex-1 rounded-xl border p-2.5">
+            <Text style={{ fontSize: 11, fontWeight: '500', color: colors.textMuted }}>
               Leads Today
             </Text>
             <Text
-              style={{ fontSize: 18, fontWeight: '700', fontVariant: ['tabular-nums'] }}
-              className="mt-0.5 text-[#0F172A]"
+              style={{
+                fontSize: 18,
+                fontWeight: '700',
+                fontVariant: ['tabular-nums'],
+                color: colors.textPrimary
+              }}
+              className="mt-0.5"
             >
               {data.leadsTodayCount}
             </Text>
-            <Text style={{ fontSize: 11 }} className="text-[#475569]">
+            <Text style={{ fontSize: 11, color: colors.textSecondary }}>
               {data.summary?.hotLeads ?? 0} hot leads
             </Text>
           </View>
 
-          <View className="min-w-[47%] flex-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
-            <Text style={{ fontSize: 11, fontWeight: '500' }} className="text-[#64748B]">
+          <View style={nestedBoxStyle} className="min-w-[47%] flex-1 rounded-xl border p-2.5">
+            <Text style={{ fontSize: 11, fontWeight: '500', color: colors.textMuted }}>
               Collected Today
             </Text>
             <Text
@@ -185,13 +850,13 @@ export function SkillActionCard({
             >
               {formatPaiseToInr(data.collectedTodayPaise)}
             </Text>
-            <Text style={{ fontSize: 11 }} className="text-[#475569]">
+            <Text style={{ fontSize: 11, color: colors.textSecondary }}>
               Billed {formatPaiseToInr(data.billedTodayPaise)}
             </Text>
           </View>
 
-          <View className="min-w-[47%] flex-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
-            <Text style={{ fontSize: 11, fontWeight: '500' }} className="text-[#64748B]">
+          <View style={nestedBoxStyle} className="min-w-[47%] flex-1 rounded-xl border p-2.5">
+            <Text style={{ fontSize: 11, fontWeight: '500', color: colors.textMuted }}>
               Overdue Dues
             </Text>
             <Text
@@ -201,22 +866,27 @@ export function SkillActionCard({
             >
               {formatPaiseToInr(data.overdueTotalPaise)}
             </Text>
-            <Text style={{ fontSize: 11 }} className="text-[#475569]">
+            <Text style={{ fontSize: 11, color: colors.textSecondary }}>
               {data.overdueCount} invoices
             </Text>
           </View>
 
-          <View className="min-w-[47%] flex-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-2.5">
-            <Text style={{ fontSize: 11, fontWeight: '500' }} className="text-[#64748B]">
+          <View style={nestedBoxStyle} className="min-w-[47%] flex-1 rounded-xl border p-2.5">
+            <Text style={{ fontSize: 11, fontWeight: '500', color: colors.textMuted }}>
               Unread Chats
             </Text>
             <Text
-              style={{ fontSize: 18, fontWeight: '700', fontVariant: ['tabular-nums'] }}
-              className="mt-0.5 text-[#2563EB]"
+              style={{
+                fontSize: 18,
+                fontWeight: '700',
+                fontVariant: ['tabular-nums'],
+                color: isDark ? '#60A5FA' : '#2563EB'
+              }}
+              className="mt-0.5"
             >
               {data.summary?.unreadConversations ?? 0}
             </Text>
-            <Text style={{ fontSize: 11 }} className="text-[#475569]">
+            <Text style={{ fontSize: 11, color: colors.textSecondary }}>
               WhatsApp inbox
             </Text>
           </View>
@@ -228,10 +898,11 @@ export function SkillActionCard({
               lightTap();
               onTriggerSkill('hotLeads');
             }}
-            className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5"
+            style={nestedBoxStyle}
+            className="rounded-xl border px-3 py-1.5"
             accessibilityRole="button"
           >
-            <Text style={{ fontSize: 12, fontWeight: '600' }} className="text-[#0F172A]">
+            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textPrimary }}>
               View Hot Leads
             </Text>
           </Pressable>
@@ -240,10 +911,11 @@ export function SkillActionCard({
               lightTap();
               onTriggerSkill('overdueDues');
             }}
-            className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5"
+            style={nestedBoxStyle}
+            className="rounded-xl border px-3 py-1.5"
             accessibilityRole="button"
           >
-            <Text style={{ fontSize: 12, fontWeight: '600' }} className="text-[#0F172A]">
+            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textPrimary }}>
               Check Overdue Dues
             </Text>
           </Pressable>
@@ -253,10 +925,13 @@ export function SkillActionCard({
                 lightTap();
                 onOpenConnections();
               }}
-              className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5"
+              style={{ backgroundColor: softBlueBg, borderColor: softBlueBorder }}
+              className="rounded-xl border px-3 py-1.5"
               accessibilityRole="button"
             >
-              <Text style={{ fontSize: 12, fontWeight: '600' }} className="text-[#2563EB]">
+              <Text
+                style={{ fontSize: 12, fontWeight: '600', color: isDark ? '#60A5FA' : '#2563EB' }}
+              >
                 Connect Channels
               </Text>
             </Pressable>
@@ -278,7 +953,7 @@ export function SkillActionCard({
       lightTap();
       setDiscoverBusy(true);
       try {
-        await leadService.discoverLeads({
+        const result = await leadService.discoverLeads({
           category: cat,
           city: targetCity,
           limit: 25
@@ -286,7 +961,10 @@ export function SkillActionCard({
         successPulse();
         setDiscoverQueued(true);
         onMutationComplete?.();
-        showToast({ type: 'success', message: `Finding ${cat} in ${targetCity}` });
+        showToast({
+          type: 'success',
+          message: `Found ${result.discoveredCount} leads (${result.savedCount} new saved)`
+        });
       } catch (error) {
         errorPulse();
         showToast({
@@ -299,17 +977,17 @@ export function SkillActionCard({
     };
 
     return (
-      <View className="mt-2 gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-3.5">
+      <View style={cardSurfaceStyle} className="mt-2 gap-3 rounded-2xl border p-3.5">
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center gap-1.5">
             <Compass size={15} strokeWidth={2} color="#2563EB" />
-            <Text style={{ fontSize: 13.5, fontWeight: '700' }} className="text-[#0F172A]">
+            <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.textPrimary }}>
               Discover Local Leads
             </Text>
           </View>
           {discoverQueued ? (
-            <View className="rounded-full bg-[#ECFDF5] px-2 py-0.5">
-              <Text style={{ fontSize: 11, fontWeight: '600' }} className="text-[#16A34A]">
+            <View style={{ backgroundColor: softGreenBg }} className="rounded-full px-2 py-0.5">
+              <Text style={{ fontSize: 11, fontWeight: '600', color: softGreenText }}>
                 Queued
               </Text>
             </View>
@@ -326,15 +1004,24 @@ export function SkillActionCard({
                     lightTap();
                     setCategory(preset);
                   }}
-                  className={`rounded-full border px-2.5 py-1 ${
+                  style={
                     category === preset
-                      ? 'border-[#2563EB] bg-[#EFF6FF]'
-                      : 'border-[#E2E8F0] bg-[#F8FAFC]'
-                  }`}
+                      ? { backgroundColor: softBlueBg, borderColor: '#2563EB' }
+                      : nestedBoxStyle
+                  }
+                  className="rounded-full border px-2.5 py-1"
                 >
                   <Text
-                    style={{ fontSize: 11.5, fontWeight: '600' }}
-                    className={category === preset ? 'text-[#2563EB]' : 'text-[#475569]'}
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: '600',
+                      color:
+                        category === preset
+                          ? isDark
+                            ? '#60A5FA'
+                            : '#2563EB'
+                          : colors.textSecondary
+                    }}
                   >
                     {preset}
                   </Text>
@@ -347,17 +1034,17 @@ export function SkillActionCard({
                 value={category}
                 onChangeText={setCategory}
                 placeholder="Business category (e.g. Textiles)"
-                placeholderTextColor="#64748B"
-                style={{ fontSize: 13 }}
-                className="min-h-[40px] rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-[#0F172A]"
+                placeholderTextColor={colors.textMuted}
+                style={[nestedBoxStyle, { fontSize: 13, color: colors.textPrimary }]}
+                className="min-h-[40px] rounded-xl border px-3"
               />
               <TextInput
                 value={city}
                 onChangeText={setCity}
                 placeholder="City (e.g. Madurai)"
-                placeholderTextColor="#64748B"
-                style={{ fontSize: 13 }}
-                className="min-h-[40px] rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-[#0F172A]"
+                placeholderTextColor={colors.textMuted}
+                style={[nestedBoxStyle, { fontSize: 13, color: colors.textPrimary }]}
+                className="min-h-[40px] rounded-xl border px-3"
               />
             </View>
 
@@ -381,21 +1068,22 @@ export function SkillActionCard({
           </>
         ) : (
           <View className="gap-2.5">
-            <Text style={{ fontSize: 12.5, lineHeight: 18 }} className="text-[#475569]">
-              Searching for {category || data.initialCategory} in {city || data.initialCity}. New leads will sync to your Leads Radar shortly.
+            <Text style={{ fontSize: 12.5, lineHeight: 18, color: colors.textSecondary }}>
+              Searching for {category || data.initialCategory} in {city || data.initialCity}. New leads will sync to your New Leads list shortly.
             </Text>
             <Pressable
               onPress={() => {
                 lightTap();
                 onOpenLeads();
               }}
-              className="min-h-[38px] flex-row items-center justify-center gap-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3"
+              style={nestedBoxStyle}
+              className="min-h-[38px] flex-row items-center justify-center gap-1 rounded-xl border px-3"
               accessibilityRole="button"
             >
-              <Text style={{ fontSize: 12.5, fontWeight: '600' }} className="text-[#0F172A]">
-                Open Leads Radar
+              <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.textPrimary }}>
+                Open New Leads
               </Text>
-              <ArrowUpRight size={14} strokeWidth={2} color="#0F172A" />
+              <ArrowUpRight size={14} strokeWidth={2} color={colors.textPrimary} />
             </Pressable>
           </View>
         )}
@@ -432,25 +1120,29 @@ export function SkillActionCard({
     };
 
     return (
-      <View className="mt-2 gap-2.5 rounded-2xl border border-[#E2E8F0] bg-white p-3.5">
+      <View style={cardSurfaceStyle} className="mt-2 gap-2.5 rounded-2xl border p-3.5">
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center gap-1.5">
             <Flame size={15} strokeWidth={2} color="#D97706" />
-            <Text style={{ fontSize: 13.5, fontWeight: '700' }} className="text-[#0F172A]">
+            <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.textPrimary }}>
               {data.filterLabel}
             </Text>
           </View>
           <Text
-            style={{ fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] }}
-            className="text-[#64748B]"
+            style={{
+              fontSize: 12,
+              fontWeight: '600',
+              fontVariant: ['tabular-nums'],
+              color: colors.textMuted
+            }}
           >
             {data.leads.length} shown
           </Text>
         </View>
 
         {data.leads.length === 0 ? (
-          <View className="gap-2 rounded-xl bg-[#F8FAFC] p-3">
-            <Text style={{ fontSize: 12.5 }} className="text-[#475569]">
+          <View style={nestedBoxStyle} className="gap-2 rounded-xl border p-3">
+            <Text style={{ fontSize: 12.5, color: colors.textSecondary }}>
               No matching leads yet. Run lead discovery or link Meta Ads to start pulling leads.
             </Text>
             <Pressable
@@ -479,18 +1171,18 @@ export function SkillActionCard({
                     onOpenLeadDetail(lead.id);
                   }
                 }}
-                className="flex-row items-center justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2.5"
+                style={nestedBoxStyle}
+                className="flex-row items-center justify-between rounded-xl border px-3 py-2.5"
                 accessibilityRole="button"
               >
                 <View className="flex-1 pr-2">
                   <Text
                     numberOfLines={1}
-                    style={{ fontSize: 13, fontWeight: '600' }}
-                    className="text-[#0F172A]"
+                    style={{ fontSize: 13, fontWeight: '600', color: colors.textPrimary }}
                   >
                     {lead.contactName}
                   </Text>
-                  <Text numberOfLines={1} style={{ fontSize: 11.5 }} className="text-[#64748B]">
+                  <Text numberOfLines={1} style={{ fontSize: 11.5, color: colors.textMuted }}>
                     {[lead.companyName, lead.city].filter(Boolean).join(' · ') ||
                       lead.source.label}
                   </Text>
@@ -498,28 +1190,34 @@ export function SkillActionCard({
 
                 <View className="flex-row items-center gap-2">
                   <View
-                    className={`rounded-full px-2 py-0.5 ${
-                      lead.status === 'HOT'
-                        ? 'bg-[#FFF7ED]'
-                        : lead.status === 'CONVERTED'
-                          ? 'bg-[#ECFDF5]'
-                          : 'bg-[#EFF6FF]'
-                    }`}
+                    style={{
+                      backgroundColor:
+                        lead.status === 'HOT'
+                          ? softAmberBg
+                          : lead.status === 'CONVERTED'
+                            ? softGreenBg
+                            : softBlueBg
+                    }}
+                    className="rounded-full px-2 py-0.5"
                   >
                     <Text
-                      style={{ fontSize: 10.5, fontWeight: '700' }}
-                      className={
-                        lead.status === 'HOT'
-                          ? 'text-[#D97706]'
-                          : lead.status === 'CONVERTED'
-                            ? 'text-[#16A34A]'
-                            : 'text-[#2563EB]'
-                      }
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: '700',
+                        color:
+                          lead.status === 'HOT'
+                            ? softAmberText
+                            : lead.status === 'CONVERTED'
+                              ? softGreenText
+                              : isDark
+                                ? '#60A5FA'
+                                : '#2563EB'
+                      }}
                     >
                       {lead.status}
                     </Text>
                   </View>
-                  <ArrowUpRight size={14} strokeWidth={2} color="#64748B" />
+                  <ArrowUpRight size={14} strokeWidth={2} color={colors.textMuted} />
                 </View>
               </Pressable>
             ))}
@@ -557,10 +1255,11 @@ export function SkillActionCard({
                   lightTap();
                   onOpenLeads();
                 }}
-                className="min-h-[38px] flex-row items-center justify-center rounded-xl border border-[#E2E8F0] bg-white px-3"
+                style={nestedBoxStyle}
+                className="min-h-[38px] flex-row items-center justify-center rounded-xl border px-3"
                 accessibilityRole="button"
               >
-                <Users size={14} strokeWidth={2} color="#0F172A" />
+                <Users size={14} strokeWidth={2} color={colors.textPrimary} />
               </Pressable>
             </View>
           </>
@@ -638,11 +1337,11 @@ export function SkillActionCard({
     };
 
     return (
-      <View className="mt-2 gap-3 rounded-2xl border border-[#E2E8F0] bg-white p-3.5">
+      <View style={cardSurfaceStyle} className="mt-2 gap-3 rounded-2xl border p-3.5">
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center gap-1.5">
             <FileText size={15} strokeWidth={2} color="#2563EB" />
-            <Text style={{ fontSize: 13.5, fontWeight: '700' }} className="text-[#0F172A]">
+            <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.textPrimary }}>
               {createdInvoice
                 ? `Invoice ${createdInvoice.invoiceNumber}`
                 : 'Invoice Draft Ready'}
@@ -656,11 +1355,11 @@ export function SkillActionCard({
           </Text>
         </View>
 
-        <View className="rounded-xl bg-[#F8FAFC] p-2.5">
-          <Text style={{ fontSize: 12.5, fontWeight: '600' }} className="text-[#0F172A]">
+        <View style={nestedBoxStyle} className="rounded-xl border p-2.5">
+          <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.textPrimary }}>
             {customerName}
           </Text>
-          <Text style={{ fontSize: 11.5 }} className="text-[#64748B]">
+          <Text style={{ fontSize: 11.5, color: colors.textMuted }}>
             Due {formatShortDate(draft.dueDate) || draft.dueDate}
           </Text>
         </View>
@@ -669,22 +1368,30 @@ export function SkillActionCard({
           {draft.items.map((item, idx) => (
             <View
               key={`${item.itemName}-${idx}`}
-              className="flex-row items-center justify-between border-b border-[#F1F5F9] pb-1.5"
+              style={{ borderBottomColor: colors.border }}
+              className="flex-row items-center justify-between border-b pb-1.5"
             >
               <View className="flex-1 pr-2">
-                <Text style={{ fontSize: 12.5, fontWeight: '500' }} className="text-[#0F172A]">
+                <Text style={{ fontSize: 12.5, fontWeight: '500', color: colors.textPrimary }}>
                   {item.itemName}
                 </Text>
                 <Text
-                  style={{ fontSize: 11, fontVariant: ['tabular-nums'] }}
-                  className="text-[#64748B]"
+                  style={{
+                    fontSize: 11,
+                    fontVariant: ['tabular-nums'],
+                    color: colors.textMuted
+                  }}
                 >
                   Qty {item.quantity} × {formatPaiseToInr(item.unitPricePaise)}
                 </Text>
               </View>
               <Text
-                style={{ fontSize: 12.5, fontWeight: '600', fontVariant: ['tabular-nums'] }}
-                className="text-[#0F172A]"
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: '600',
+                  fontVariant: ['tabular-nums'],
+                  color: colors.textPrimary
+                }}
               >
                 {formatPaiseToInr(item.lineTotalPaise)}
               </Text>
@@ -693,7 +1400,7 @@ export function SkillActionCard({
         </View>
 
         <View className="flex-row items-center justify-between">
-          <Text style={{ fontSize: 11.5 }} className="text-[#64748B]">
+          <Text style={{ fontSize: 11.5, color: colors.textMuted }}>
             GST {formatPaiseToInr(draft.taxPaise)} · Subtotal{' '}
             {formatPaiseToInr(draft.subtotalPaise)}
           </Text>
@@ -706,10 +1413,10 @@ export function SkillActionCard({
                 value={customerPhoneInput}
                 onChangeText={setCustomerPhoneInput}
                 placeholder="Customer 10-digit mobile for WhatsApp"
-                placeholderTextColor="#64748B"
+                placeholderTextColor={colors.textMuted}
                 keyboardType="phone-pad"
-                style={{ fontSize: 13 }}
-                className="min-h-[40px] rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 text-[#0F172A]"
+                style={[nestedBoxStyle, { fontSize: 13, color: colors.textPrimary }]}
+                className="min-h-[40px] rounded-xl border px-3"
               />
             ) : null}
 
@@ -717,10 +1424,11 @@ export function SkillActionCard({
               <Pressable
                 onPress={() => void handleCreateInvoice(false)}
                 disabled={invoiceBusy}
-                className="min-h-[38px] flex-1 items-center justify-center rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3"
+                style={nestedBoxStyle}
+                className="min-h-[38px] flex-1 items-center justify-center rounded-xl border px-3"
                 accessibilityRole="button"
               >
-                <Text style={{ fontSize: 12, fontWeight: '600' }} className="text-[#0F172A]">
+                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textPrimary }}>
                   Save Draft
                 </Text>
               </Pressable>
@@ -750,11 +1458,12 @@ export function SkillActionCard({
               lightTap();
               onOpenInvoice(createdInvoice.id);
             }}
-            className="min-h-[38px] flex-row items-center justify-center gap-1.5 rounded-xl bg-[#ECFDF5] px-3"
+            style={{ backgroundColor: softGreenBg }}
+            className="min-h-[38px] flex-row items-center justify-center gap-1.5 rounded-xl px-3"
             accessibilityRole="button"
           >
-            <CheckCircle2 size={14} strokeWidth={2} color="#16A34A" />
-            <Text style={{ fontSize: 12.5, fontWeight: '600' }} className="text-[#16A34A]">
+            <CheckCircle2 size={14} strokeWidth={2} color={softGreenText} />
+            <Text style={{ fontSize: 12.5, fontWeight: '600', color: softGreenText }}>
               Open Invoice
             </Text>
           </Pressable>
@@ -788,11 +1497,11 @@ export function SkillActionCard({
 
   if (data.skill === 'overdueDues') {
     return (
-      <View className="mt-2 gap-2.5 rounded-2xl border border-[#E2E8F0] bg-white p-3.5">
+      <View style={cardSurfaceStyle} className="mt-2 gap-2.5 rounded-2xl border p-3.5">
         <View className="flex-row items-center justify-between">
           <View className="flex-row items-center gap-1.5">
             <IndianRupee size={15} strokeWidth={2} color="#D97706" />
-            <Text style={{ fontSize: 13.5, fontWeight: '700' }} className="text-[#0F172A]">
+            <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.textPrimary }}>
               Overdue Dues
             </Text>
           </View>
@@ -815,7 +1524,8 @@ export function SkillActionCard({
             return (
               <View
                 key={due.id}
-                className="flex-row items-center justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2.5"
+                style={nestedBoxStyle}
+                className="flex-row items-center justify-between rounded-xl border px-3 py-2.5"
               >
                 <Pressable
                   onPress={() => onOpenInvoice(due.id)}
@@ -824,14 +1534,16 @@ export function SkillActionCard({
                 >
                   <Text
                     numberOfLines={1}
-                    style={{ fontSize: 13, fontWeight: '600' }}
-                    className="text-[#0F172A]"
+                    style={{ fontSize: 13, fontWeight: '600', color: colors.textPrimary }}
                   >
                     {due.lead.contactName}
                   </Text>
                   <Text
-                    style={{ fontSize: 11.5, fontVariant: ['tabular-nums'] }}
-                    className="text-[#64748B]"
+                    style={{
+                      fontSize: 11.5,
+                      fontVariant: ['tabular-nums'],
+                      color: colors.textMuted
+                    }}
                   >
                     {due.invoiceNumber} · {formatPaiseToInr(due.totalPaise)}
                   </Text>
@@ -840,8 +1552,9 @@ export function SkillActionCard({
                 <Pressable
                   onPress={() => void handleSendSingleUpi(due.id)}
                   disabled={sending || sent}
+                  style={sent ? { backgroundColor: softGreenBg } : undefined}
                   className={`min-h-[32px] items-center justify-center rounded-lg px-2.5 ${
-                    sent ? 'bg-[#ECFDF5]' : 'bg-[#2563EB]'
+                    sent ? '' : 'bg-[#2563EB]'
                   }`}
                   accessibilityRole="button"
                 >
@@ -849,8 +1562,11 @@ export function SkillActionCard({
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
                     <Text
-                      style={{ fontSize: 11.5, fontWeight: '600' }}
-                      className={sent ? 'text-[#16A34A]' : 'text-white'}
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: '600',
+                        color: sent ? softGreenText : '#FFFFFF'
+                      }}
                     >
                       {sent ? 'Sent' : 'Send UPI'}
                     </Text>
@@ -866,13 +1582,14 @@ export function SkillActionCard({
             lightTap();
             onOpenDues();
           }}
-          className="min-h-[36px] flex-row items-center justify-center gap-1 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3"
+          style={nestedBoxStyle}
+          className="min-h-[36px] flex-row items-center justify-center gap-1 rounded-xl border px-3"
           accessibilityRole="button"
         >
-          <Text style={{ fontSize: 12, fontWeight: '600' }} className="text-[#0F172A]">
+          <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textPrimary }}>
             Open All Dues
           </Text>
-          <ArrowUpRight size={14} strokeWidth={2} color="#0F172A" />
+          <ArrowUpRight size={14} strokeWidth={2} color={colors.textPrimary} />
         </Pressable>
       </View>
     );
@@ -935,28 +1652,35 @@ export function SkillActionCard({
   const savedUpiId = upiQuery.data?.upiId;
 
   return (
-    <View className="mt-2 gap-2.5 rounded-2xl border border-[#E2E8F0] bg-white p-3.5">
+    <View style={cardSurfaceStyle} className="mt-2 gap-2.5 rounded-2xl border p-3.5">
       <View className="flex-row items-center justify-between">
         <View className="flex-row items-center gap-1.5">
           <Send size={14} strokeWidth={2} color="#16A34A" />
-          <Text style={{ fontSize: 13.5, fontWeight: '700' }} className="text-[#0F172A]">
+          <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.textPrimary }}>
             UPI Payment Follow-Ups
           </Text>
         </View>
         <Text
-          style={{ fontSize: 11.5, fontWeight: '600', fontVariant: ['tabular-nums'] }}
-          className="text-[#64748B]"
+          style={{
+            fontSize: 11.5,
+            fontWeight: '600',
+            fontVariant: ['tabular-nums'],
+            color: colors.textMuted
+          }}
         >
           {data.dues.length} unpaid
         </Text>
       </View>
 
       {savedUpiId ? (
-        <View className="flex-row items-center justify-between rounded-xl bg-[#ECFDF5] px-3 py-2">
-          <Text style={{ fontSize: 11.5, fontWeight: '600' }} className="text-[#16A34A]">
+        <View
+          style={{ backgroundColor: softGreenBg }}
+          className="flex-row items-center justify-between rounded-xl px-3 py-2"
+        >
+          <Text style={{ fontSize: 11.5, fontWeight: '600', color: softGreenText }}>
             UPI ID: {savedUpiId}
           </Text>
-          <Text style={{ fontSize: 11 }} className="text-[#15803D]">
+          <Text style={{ fontSize: 11, color: softGreenText }}>
             Direct ₹0 fee
           </Text>
         </View>
@@ -966,13 +1690,23 @@ export function SkillActionCard({
             lightTap();
             onOpenConnections();
           }}
-          className="flex-row items-center justify-between rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2"
+          style={{
+            backgroundColor: softAmberBg,
+            borderColor: isDark ? '#92400E' : '#FDE68A'
+          }}
+          className="flex-row items-center justify-between rounded-xl border px-3 py-2"
           accessibilityRole="button"
         >
-          <Text style={{ fontSize: 11.5, fontWeight: '600' }} className="text-[#B45309]">
+          <Text style={{ fontSize: 11.5, fontWeight: '600', color: softAmberText }}>
             Add your UPI ID to send payment links
           </Text>
-          <Text style={{ fontSize: 11.5, fontWeight: '700' }} className="text-[#2563EB]">
+          <Text
+            style={{
+              fontSize: 11.5,
+              fontWeight: '700',
+              color: isDark ? '#60A5FA' : '#2563EB'
+            }}
+          >
             Add UPI ID
           </Text>
         </Pressable>
@@ -992,27 +1726,33 @@ export function SkillActionCard({
             return (
               <View
                 key={due.id}
-                className="gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2.5"
+                style={nestedBoxStyle}
+                className="gap-2 rounded-xl border px-3 py-2.5"
               >
                 <View className="flex-row items-center justify-between">
                   <View className="flex-1 pr-2">
                     <Text
                       numberOfLines={1}
-                      style={{ fontSize: 12.5, fontWeight: '600' }}
-                      className="text-[#0F172A]"
+                      style={{ fontSize: 12.5, fontWeight: '600', color: colors.textPrimary }}
                     >
                       {due.lead.contactName}
                     </Text>
                     <Text
-                      style={{ fontSize: 11, fontVariant: ['tabular-nums'] }}
-                      className="text-[#64748B]"
+                      style={{
+                        fontSize: 11,
+                        fontVariant: ['tabular-nums'],
+                        color: colors.textMuted
+                      }}
                     >
                       {due.invoiceNumber} · {formatPaiseToInr(due.totalPaise)}
                     </Text>
                   </View>
                   {paid ? (
-                    <View className="rounded-full bg-[#ECFDF5] px-2.5 py-0.5">
-                      <Text style={{ fontSize: 11, fontWeight: '700' }} className="text-[#16A34A]">
+                    <View
+                      style={{ backgroundColor: softGreenBg }}
+                      className="rounded-full px-2.5 py-0.5"
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: softGreenText }}>
                         Paid
                       </Text>
                     </View>
@@ -1024,8 +1764,9 @@ export function SkillActionCard({
                     <Pressable
                       onPress={() => void handleSendSingleUpi(due.id)}
                       disabled={sending || sent || sendingAllUpi || markingPaid}
+                      style={sent ? { backgroundColor: softGreenBg } : undefined}
                       className={`min-h-[32px] flex-1 flex-row items-center justify-center gap-1 rounded-lg px-2.5 ${
-                        sent ? 'bg-[#ECFDF5]' : 'bg-[#2563EB]'
+                        sent ? '' : 'bg-[#2563EB]'
                       }`}
                       accessibilityRole="button"
                     >
@@ -1033,8 +1774,11 @@ export function SkillActionCard({
                         <ActivityIndicator size="small" color="#FFFFFF" />
                       ) : (
                         <Text
-                          style={{ fontSize: 11, fontWeight: '600' }}
-                          className={sent ? 'text-[#16A34A]' : 'text-white'}
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '600',
+                            color: sent ? softGreenText : '#FFFFFF'
+                          }}
                         >
                           {sent ? 'Follow-Up Sent' : 'Send WhatsApp Follow-Up'}
                         </Text>
@@ -1044,13 +1788,17 @@ export function SkillActionCard({
                     <Pressable
                       onPress={() => void handleMarkPaidSingle(due.id)}
                       disabled={markingPaid || sending}
-                      className="min-h-[32px] items-center justify-center rounded-lg border border-[#CBD5E1] bg-white px-2.5"
+                      style={{
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border
+                      }}
+                      className="min-h-[32px] items-center justify-center rounded-lg border px-2.5"
                       accessibilityRole="button"
                     >
                       {markingPaid ? (
                         <ActivityIndicator size="small" color="#16A34A" />
                       ) : (
-                        <Text style={{ fontSize: 11, fontWeight: '600' }} className="text-[#0F172A]">
+                        <Text style={{ fontSize: 11, fontWeight: '600', color: colors.textPrimary }}>
                           Mark as Paid
                         </Text>
                       )}

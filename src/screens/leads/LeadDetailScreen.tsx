@@ -128,7 +128,12 @@ export function LeadDetailScreen({ navigation, route }: Props): React.JSX.Elemen
                 label="Create Voice Bill"
                 variant="secondary"
                 leftIcon={<Mic size={15} color={COLORS.primary} />}
-                onPress={() => navigation.navigate('MainTabs', { screen: 'BillingTab' })}
+                onPress={() =>
+                  navigation.navigate('MainTabs', {
+                    screen: 'MoneyTab',
+                    params: { segment: 'billing' }
+                  })
+                }
                 className="flex-1"
               />
             </View>

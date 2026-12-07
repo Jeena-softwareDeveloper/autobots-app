@@ -1,15 +1,14 @@
-import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import type { CompositeScreenProps } from '@react-navigation/native';
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { MessageSquare, Search, X } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
   FlatList,
-  Pressable,
-  RefreshControl,
+  StyleSheet,
   Text,
   TextInput,
+  TouchableOpacity,
   View
 } from 'react-native';
 import { ConversationRow } from '../../components/inbox/ConversationRow';
@@ -18,30 +17,35 @@ import { ScreenWrapper } from '../../components/layout/ScreenWrapper';
 import { WorkspaceSwitcherSheet } from '../../components/settings/WorkspaceSwitcherSheet';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Loader } from '../../components/ui/Loader';
-import { COLORS } from '../../config/theme';
 import { lightTap } from '../../native/haptics';
-import type {
-  AppStackParamList,
-  MainTabParamList
-} from '../../navigation/navigationTypes';
+import type { AppStackParamList } from '../../navigation/navigationTypes';
 import { inboxService } from '../../services/inboxService';
 import { useTenantStore } from '../../store/tenantStore';
+import { useResponsiveScale } from '../../theme/responsive';
+import { DESIGN_TOKENS } from '../../theme/tokens';
+import { FONT_FAMILY } from '../../theme/typography';
+import { useAppTheme } from '../../theme/useAppTheme';
 
-type Props = CompositeScreenProps<
-  BottomTabScreenProps<MainTabParamList, 'InboxTab'>,
-  NativeStackScreenProps<AppStackParamList>
->;
+export interface InboxListScreenProps {
+  embedded?: boolean;
+}
 
-type InboxTabFilter = 'all' | 'hot' | 'unread';
+type InboxTabFilter = 'all' | 'ai_replying' | 'takeover';
 
 const FILTER_TABS: Array<{ key: InboxTabFilter; label: string }> = [
-  { key: 'all', label: 'All' },
-  { key: 'hot', label: 'Hot' },
-  { key: 'unread', label: 'Unread' }
+  { key: 'all', label: 'All Leads' },
+  { key: 'ai_replying', label: 'AI Replying' },
+  { key: 'takeover', label: 'Needs Takeover' }
 ];
 
-export function InboxListScreen({ navigation }: Props): React.JSX.Element {
+export function InboxListScreen({
+  embedded = false
+}: InboxListScreenProps = {}): React.JSX.Element {
+  const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
+  const { colors, isDark } = useAppTheme();
+  const { rf } = useResponsiveScale();
+
   const [filter, setFilter] = useState<InboxTabFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -51,9 +55,7 @@ export function InboxListScreen({ navigation }: Props): React.JSX.Element {
     queryFn: ({ pageParam }) =>
       inboxService.listConversations({
         cursor: pageParam,
-        limit: 20,
-        ...(filter === 'hot' ? { onlyHot: true } : {}),
-        ...(filter === 'unread' ? { unreadOnly: true } : {})
+        limit: 20
       }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
@@ -62,78 +64,110 @@ export function InboxListScreen({ navigation }: Props): React.JSX.Element {
 
   const conversations = useMemo(() => {
     const items = conversationsQuery.data?.pages.flatMap((p) => p.items) ?? [];
+    const byMode = items.filter((item) => {
+      if (filter === 'ai_replying') {
+        return item.lead.aiAutoReply;
+      }
+      if (filter === 'takeover') {
+        return !item.lead.aiAutoReply || item.unreadCount > 0 || item.lead.status === 'HOT';
+      }
+      return true;
+    });
+
     const term = searchQuery.trim().toLowerCase();
     if (!term) {
-      return items;
+      return byMode;
     }
-    return items.filter(
+    return byMode.filter(
       (item) =>
         item.lead.contactName.toLowerCase().includes(term) ||
         item.lead.contactPhone.includes(term) ||
         (item.lastMessagePreview?.toLowerCase().includes(term) ?? false)
     );
-  }, [conversationsQuery.data, searchQuery]);
+  }, [conversationsQuery.data, filter, searchQuery]);
 
-  return (
-    <ScreenWrapper
-      edges={['top']}
-      className="bg-surface"
-      header={
-        <AppHeader
-          variant="workspace"
-          onPressWorkspace={() => setSwitcherOpen(true)}
-          onPressSettings={() => navigation.navigate('BotConfig')}
-          onPressProfile={() => navigation.navigate('ProfileSettings')}
-        />
-      }
-    >
-      <View className="bg-surface px-4 pb-2 pt-2.5">
-        <View className="h-10 flex-row items-center rounded-full bg-canvas px-3.5">
-          <Search size={16} strokeWidth={1.75} color={COLORS.textMuted} />
+  const content = (
+    <View style={[styles.flexOne, { backgroundColor: colors.canvas }]}>
+      <View
+        style={[
+          styles.stickyFilterWrap,
+          {
+            backgroundColor: colors.surface,
+            borderBottomColor: colors.border
+          }
+        ]}
+      >
+        <View
+          style={[
+            styles.searchPill,
+            {
+              backgroundColor: colors.canvas,
+              borderColor: colors.border
+            }
+          ]}
+        >
+          <Search size={17} strokeWidth={1.9} color={colors.textMuted} />
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Search chats"
-            placeholderTextColor={COLORS.textMuted}
-            style={{ fontSize: 14 }}
-            className="ml-2 flex-1 py-1 text-ink"
+            placeholder="Search customer chats"
+            placeholderTextColor={colors.textMuted}
+            style={[
+              styles.searchInput,
+              { fontSize: rf(14.5), color: colors.textPrimary }
+            ]}
           />
           {searchQuery.length > 0 ? (
-            <Pressable
+            <TouchableOpacity
+              activeOpacity={0.75}
               onPress={() => setSearchQuery('')}
-              className="p-1"
+              style={styles.clearSearchBtn}
               accessibilityRole="button"
               accessibilityLabel="Clear search"
             >
-              <X size={15} strokeWidth={1.75} color={COLORS.textMuted} />
-            </Pressable>
+              <X size={16} strokeWidth={2} color={colors.textMuted} />
+            </TouchableOpacity>
           ) : null}
         </View>
 
-        <View className="mt-2.5 flex-row gap-2">
+        <View style={styles.filterRow}>
           {FILTER_TABS.map((tab) => {
             const active = filter === tab.key;
             return (
-              <Pressable
+              <TouchableOpacity
                 key={tab.key}
+                activeOpacity={0.78}
                 onPress={() => {
                   lightTap();
                   setFilter(tab.key);
                 }}
-                android_ripple={{ color: 'rgba(0, 0, 0, 0.06)' }}
-                style={({ pressed }) => (pressed ? { opacity: 0.72 } : undefined)}
-                className={`min-h-[34px] justify-center rounded-full px-4 ${
-                  active ? 'bg-primary-tint' : 'bg-canvas'
-                }`}
+                style={[
+                  styles.filterChip,
+                  {
+                    backgroundColor: active
+                      ? DESIGN_TOKENS.primary
+                      : isDark
+                        ? '#18181B'
+                        : DESIGN_TOKENS.canvas,
+                    borderColor: active ? DESIGN_TOKENS.primary : colors.border
+                  }
+                ]}
                 accessibilityRole="button"
+                accessibilityState={{ selected: active }}
               >
                 <Text
-                  style={{ fontSize: 13, fontWeight: active ? '600' : '500' }}
-                  className={active ? 'text-primary' : 'text-secondary'}
+                  numberOfLines={1}
+                  style={[
+                    styles.filterChipText,
+                    {
+                      fontSize: rf(13),
+                      color: active ? '#FFFFFF' : colors.textSecondary
+                    }
+                  ]}
                 >
                   {tab.label}
                 </Text>
-              </Pressable>
+              </TouchableOpacity>
             );
           })}
         </View>
@@ -145,14 +179,8 @@ export function InboxListScreen({ navigation }: Props): React.JSX.Element {
         <FlatList
           data={conversations}
           keyExtractor={(item) => item.id}
-          contentContainerClassName="flex-grow bg-surface pb-6"
-          refreshControl={
-            <RefreshControl
-              refreshing={conversationsQuery.isRefetching}
-              onRefresh={() => void conversationsQuery.refetch()}
-              tintColor={COLORS.primary}
-            />
-          }
+          contentContainerStyle={styles.listContent}
+          overScrollMode="never"
           onEndReached={() => {
             if (
               conversationsQuery.hasNextPage &&
@@ -177,7 +205,7 @@ export function InboxListScreen({ navigation }: Props): React.JSX.Element {
           )}
           ListEmptyComponent={
             <EmptyState
-              icon={<MessageSquare size={24} strokeWidth={1.75} color={COLORS.primary} />}
+              icon={<MessageSquare size={24} strokeWidth={1.75} color={DESIGN_TOKENS.primary} />}
               title="No chats yet"
               description="Customer WhatsApp conversations will appear here."
             />
@@ -185,10 +213,85 @@ export function InboxListScreen({ navigation }: Props): React.JSX.Element {
         />
       )}
 
-      <WorkspaceSwitcherSheet
-        visible={switcherOpen}
-        onClose={() => setSwitcherOpen(false)}
-      />
+      {!embedded ? (
+        <WorkspaceSwitcherSheet
+          visible={switcherOpen}
+          onClose={() => setSwitcherOpen(false)}
+        />
+      ) : null}
+    </View>
+  );
+
+  if (embedded) {
+    return content;
+  }
+
+  return (
+    <ScreenWrapper
+      edges={['top']}
+      noPadding
+      header={
+        <AppHeader
+          variant="workspace"
+          onPressWorkspace={() => setSwitcherOpen(true)}
+          onPressSettings={() => navigation.navigate('BotConfig')}
+          onPressProfile={() => navigation.navigate('ProfileSettings')}
+        />
+      }
+    >
+      {content}
     </ScreenWrapper>
   );
 }
+
+const styles = StyleSheet.create({
+  flexOne: {
+    flex: 1
+  },
+  stickyFilterWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 10
+  },
+  searchPill: {
+    minHeight: 44,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8
+  },
+  searchInput: {
+    flex: 1,
+    paddingVertical: 8,
+    fontFamily: FONT_FAMILY.regular
+  },
+  clearSearchBtn: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  filterRow: {
+    flexDirection: 'row',
+    gap: 8
+  },
+  filterChip: {
+    minHeight: 44,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  filterChipText: {
+    fontFamily: FONT_FAMILY.semibold
+  },
+  listContent: {
+    flexGrow: 1,
+    paddingBottom: 24
+  }
+});

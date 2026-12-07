@@ -7,6 +7,13 @@ export const discoverLeadsSchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(20)
 });
 
+export const captureLeadSchema = z.object({
+  phone: indianPhoneSchema,
+  name: z.string().trim().max(160).optional(),
+  notes: z.string().trim().max(1000).optional(),
+  source: z.enum(['CALL', 'MANUAL', 'CHAT']).default('CALL')
+});
+
 export const createLeadSchema = z.object({
   contactName: z.string().trim().min(1, 'Contact name is required').max(160),
   contactPhone: indianPhoneSchema,

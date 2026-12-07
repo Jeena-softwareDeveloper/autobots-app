@@ -1,6 +1,14 @@
 import React, { useState } from 'react';
-import { Text, TextInput, View, type TextInputProps } from 'react-native';
-import { COLORS } from '../../config/theme';
+import {
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type TextInputProps
+} from 'react-native';
+import { useResponsiveScale } from '../../theme/responsive';
+import { FONT_FAMILY } from '../../theme/typography';
+import { useAppTheme } from '../../theme/useAppTheme';
 
 export interface InputProps extends TextInputProps {
   label?: string;
@@ -20,28 +28,48 @@ export function Input({
   editable = true,
   onFocus,
   onBlur,
+  multiline,
+  style,
   ...rest
 }: InputProps): React.JSX.Element {
   const [focused, setFocused] = useState(false);
+  const { colors, isDark } = useAppTheme();
+  const { rf } = useResponsiveScale();
 
-  const borderClass = error
-    ? 'border-danger'
+  const resolvedBorderColor = error
+    ? '#DC2626'
     : focused
-      ? 'border-jeenu-primary'
-      : 'border-border';
-  const bgClass = editable ? 'bg-surface' : 'bg-canvas';
+      ? '#0052CC'
+      : isDark
+        ? '#3F3F46'
+        : '#CBD5E1';
 
   return (
-    <View className={containerClassName}>
+    <View style={styles.wrapper} className={containerClassName}>
       {label ? (
-        <Text className="mb-1.5 font-sans-medium text-sm text-ink">{label}</Text>
+        <Text
+          style={[
+            styles.label,
+            { fontSize: rf(13), color: colors.textPrimary }
+          ]}
+        >
+          {label}
+        </Text>
       ) : null}
       <View
-        className={`min-h-[48px] flex-row items-center rounded-2xl border px-3.5 ${borderClass} ${bgClass}`}
+        style={[
+          styles.inputBox,
+          multiline ? styles.multilineBox : styles.singleLineBox,
+          {
+            borderColor: resolvedBorderColor,
+            backgroundColor: editable ? colors.surface : colors.canvas
+          }
+        ]}
       >
         <TextInput
           editable={editable}
-          placeholderTextColor={COLORS.textMuted}
+          multiline={multiline}
+          placeholderTextColor={colors.textMuted}
           onFocus={(event) => {
             setFocused(true);
             onFocus?.(event);
@@ -50,16 +78,72 @@ export function Input({
             setFocused(false);
             onBlur?.(event);
           }}
-          className={`flex-1 py-3 font-sans text-base text-ink ${className}`}
+          style={[
+            styles.inputText,
+            multiline ? styles.multilineInput : undefined,
+            { fontSize: rf(14.5), color: colors.textPrimary },
+            style
+          ]}
+          className={className}
           {...rest}
         />
-        {rightElement ? <View className="ml-2">{rightElement}</View> : null}
+        {rightElement ? <View style={styles.rightWrap}>{rightElement}</View> : null}
       </View>
       {error ? (
-        <Text className="mt-1 font-sans text-xs text-danger">{error}</Text>
+        <Text style={[styles.errorText, { fontSize: rf(12.5) }]}>{error}</Text>
       ) : helperText ? (
-        <Text className="mt-1 font-sans text-xs text-muted">{helperText}</Text>
+        <Text
+          style={[
+            styles.helperText,
+            { fontSize: rf(12.5), color: colors.textMuted }
+          ]}
+        >
+          {helperText}
+        </Text>
       ) : null}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  wrapper: {
+    gap: 6
+  },
+  label: {
+    fontFamily: FONT_FAMILY.semibold
+  },
+  inputBox: {
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    flexDirection: 'row'
+  },
+  singleLineBox: {
+    height: 48,
+    alignItems: 'center'
+  },
+  multilineBox: {
+    minHeight: 112,
+    paddingVertical: 10,
+    alignItems: 'flex-start'
+  },
+  inputText: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.regular,
+    paddingVertical: 0
+  },
+  multilineInput: {
+    textAlignVertical: 'top',
+    paddingTop: 2
+  },
+  rightWrap: {
+    marginLeft: 8
+  },
+  errorText: {
+    fontFamily: FONT_FAMILY.medium,
+    color: '#DC2626'
+  },
+  helperText: {
+    fontFamily: FONT_FAMILY.regular
+  }
+});

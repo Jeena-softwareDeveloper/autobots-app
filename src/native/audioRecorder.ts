@@ -93,6 +93,40 @@ export async function stopRecording(): Promise<RecordedAudioResult> {
   }
 }
 
+export async function rotateRecordingChunk(): Promise<RecordedAudioResult | null> {
+  if (!activeRecorder) {
+    return null;
+  }
+
+  const previousRecorder = activeRecorder;
+  activeRecorder = null;
+
+  const status = previousRecorder.getStatus();
+  await previousRecorder.stop();
+  const uri = previousRecorder.uri ?? status.url;
+
+  const nextRecorder = new AudioModule.AudioRecorder({
+    ...RecordingPresets.HIGH_QUALITY,
+    sampleRate: 16000,
+    numberOfChannels: 1,
+    bitRate: 64000,
+    isMeteringEnabled: true
+  });
+  await nextRecorder.prepareToRecordAsync();
+  nextRecorder.record();
+  activeRecorder = nextRecorder;
+
+  if (!uri) {
+    return null;
+  }
+
+  return {
+    uri,
+    durationMs: status.durationMillis ?? 0,
+    mimeType: 'audio/m4a'
+  };
+}
+
 export async function cancelRecording(): Promise<void> {
   if (!activeRecorder) {
     return;

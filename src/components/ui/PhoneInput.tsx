@@ -2,6 +2,8 @@ import { BookUser } from 'lucide-react-native';
 import React from 'react';
 import { Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { COLORS } from '../../config/theme';
+import { useResponsiveScale } from '../../theme/responsive';
+import { useAppTheme } from '../../theme/useAppTheme';
 import { stripToTenDigits } from '../../utils/phone';
 
 export interface PhoneInputProps {
@@ -25,18 +27,36 @@ export function PhoneInput({
   editable = true,
   containerClassName = ''
 }: PhoneInputProps): React.JSX.Element {
-  const borderClass = error ? 'border-danger' : 'border-border';
+  const { colors } = useAppTheme();
+  const { rf } = useResponsiveScale();
 
   return (
     <View className={containerClassName}>
       {label ? (
-        <Text className="mb-1.5 font-sans-medium text-sm text-ink">{label}</Text>
+        <Text
+          style={{ fontSize: rf(14), color: colors.textPrimary }}
+          className="mb-1.5 font-sans-medium"
+        >
+          {label}
+        </Text>
       ) : null}
       <View
-        className={`min-h-[48px] flex-row items-center rounded-xl border bg-surface pl-3.5 pr-1 ${borderClass}`}
+        style={{
+          backgroundColor: editable ? colors.surface : colors.canvas,
+          borderColor: error ? '#C81E1E' : colors.border
+        }}
+        className="min-h-[48px] flex-row items-center rounded-xl border pl-3.5 pr-1"
       >
-        <View className="mr-2.5 border-r border-border pr-2.5">
-          <Text className="font-sans-semibold text-base text-ink">+91</Text>
+        <View
+          style={{ borderColor: colors.border }}
+          className="mr-2.5 border-r pr-2.5"
+        >
+          <Text
+            style={{ fontSize: rf(15.5), color: colors.textPrimary }}
+            className="font-sans-semibold"
+          >
+            +91
+          </Text>
         </View>
         <TextInput
           value={value}
@@ -45,8 +65,9 @@ export function PhoneInput({
           maxLength={10}
           editable={editable}
           placeholder={placeholder}
-          placeholderTextColor={COLORS.textMuted}
-          className="flex-1 py-3 font-sans text-base text-ink"
+          placeholderTextColor={colors.textMuted}
+          style={{ fontSize: rf(15.5), color: colors.textPrimary }}
+          className="flex-1 py-3 font-sans"
         />
         {onPressContacts ? (
           <TouchableOpacity
@@ -61,7 +82,9 @@ export function PhoneInput({
         ) : null}
       </View>
       {error ? (
-        <Text className="mt-1 font-sans text-xs text-danger">{error}</Text>
+        <Text style={{ fontSize: rf(12.5) }} className="mt-1 font-sans text-danger">
+          {error}
+        </Text>
       ) : null}
     </View>
   );

@@ -1,4 +1,6 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
+import type { AppsScreenParams } from '../screens/apps/AppsScreen';
+import type { BotActivityChannel } from '../types/activities.types';
 import type { LeadStatus } from '../types/lead.types';
 import type { OAuthProvider } from '../types/tenant.types';
 
@@ -11,17 +13,22 @@ export type AuthStackParamList = {
   };
 };
 
+export type CustomersSegment = 'leads' | 'inbox';
+export type MoneySegment = 'billing' | 'recovery';
+
 export type MainTabParamList = {
   HomeTab: undefined;
+  CustomersTab: { segment?: CustomersSegment } | undefined;
+  MoneyTab: { segment?: MoneySegment } | undefined;
+  AppsTab: AppsScreenParams | undefined;
+  ActivitiesTab: undefined;
   ProfileTab: undefined;
-  LeadsTab: undefined;
-  InboxTab: undefined;
-  BillingTab: undefined;
-  RecoveryTab: undefined;
 };
 
 export type AppStackParamList = {
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
+  Apps: AppsScreenParams | undefined;
+  BusinessInbox: undefined;
   LeadDiscovery: undefined;
   LeadDetail: { leadId: string };
   ChatDetail: {
@@ -32,6 +39,7 @@ export type AppStackParamList = {
   };
   InvoiceDetail: { invoiceId: string };
   ProfileSettings: undefined;
+  BusinessProfile: undefined;
   BotConfig: undefined;
   OAuthConnections:
     | {
@@ -40,6 +48,15 @@ export type AppStackParamList = {
       }
     | undefined;
   KnowledgeBase: undefined;
+  TenantSkills: undefined;
+  SkillDetail: {
+    skillId: string;
+    title: string;
+  };
+  BotActivityDetail: {
+    channel: BotActivityChannel;
+    title: string;
+  };
   SubscriptionPlans:
     | {
         orderId?: string;

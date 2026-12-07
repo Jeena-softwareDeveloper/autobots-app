@@ -1,6 +1,9 @@
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { lightTap } from '../../native/haptics';
+import { useResponsiveScale } from '../../theme/responsive';
+import { FONT_FAMILY } from '../../theme/typography';
+import { useAppTheme } from '../../theme/useAppTheme';
 
 export type StatTone = 'default' | 'primary' | 'success' | 'warning' | 'danger';
 
@@ -14,14 +17,6 @@ export interface StatCardProps {
   className?: string;
 }
 
-const VALUE_TONES: Record<StatTone, string> = {
-  default: 'text-ink',
-  primary: 'text-primary',
-  success: 'text-success',
-  warning: 'text-warning',
-  danger: 'text-danger'
-};
-
 export function StatCard({
   label,
   value,
@@ -31,27 +26,62 @@ export function StatCard({
   onPress,
   className = ''
 }: StatCardProps): React.JSX.Element {
+  const { colors, isDark } = useAppTheme();
+  const { rf } = useResponsiveScale();
+
+  const valueColor =
+    tone === 'primary'
+      ? isDark
+        ? '#60A5FA'
+        : '#0052CC'
+      : tone === 'success'
+        ? isDark
+          ? '#4ADE80'
+          : '#15803D'
+        : tone === 'warning'
+          ? isDark
+            ? '#FBBF24'
+            : '#B45309'
+          : tone === 'danger'
+            ? isDark
+              ? '#F87171'
+              : '#DC2626'
+            : colors.textPrimary;
+
   const body = (
-    <View className="rounded-xl border border-border bg-surface p-3.5">
-      <View className="flex-row items-center justify-between gap-2">
-        <Text numberOfLines={1} className="flex-1 text-xs text-muted">
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: colors.surface,
+          borderColor: isDark ? '#27272A' : '#E2E8F0'
+        }
+      ]}
+    >
+      <View style={styles.topRow}>
+        <Text
+          numberOfLines={1}
+          style={[styles.label, { fontSize: rf(12.5), color: colors.textMuted }]}
+        >
           {label}
         </Text>
         {icon ? <View>{icon}</View> : null}
       </View>
       <Text
-        style={{
-          fontSize: 22,
-          fontWeight: '700',
-          letterSpacing: -0.5,
-          fontVariant: ['tabular-nums']
-        }}
-        className={`mt-1.5 ${VALUE_TONES[tone]}`}
+        style={[
+          styles.value,
+          { fontSize: rf(22), color: valueColor }
+        ]}
       >
         {value}
       </Text>
       {subtitle ? (
-        <Text className="mt-0.5 text-xs text-muted">{subtitle}</Text>
+        <Text
+          numberOfLines={1}
+          style={[styles.subtitle, { fontSize: rf(12), color: colors.textMuted }]}
+        >
+          {subtitle}
+        </Text>
       ) : null}
     </View>
   );
@@ -61,17 +91,45 @@ export function StatCard({
   }
 
   return (
-    <Pressable
+    <TouchableOpacity
+      activeOpacity={0.78}
       onPress={() => {
         lightTap();
         onPress();
       }}
-      android_ripple={{ color: 'rgba(0, 0, 0, 0.06)' }}
-      style={({ pressed }) => (pressed ? { opacity: 0.72 } : undefined)}
       className={className}
       accessibilityRole="button"
     >
       {body}
-    </Pressable>
+    </TouchableOpacity>
   );
 }
+
+const styles = StyleSheet.create({
+  card: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    overflow: 'hidden'
+  },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8
+  },
+  label: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.medium
+  },
+  value: {
+    marginTop: 6,
+    fontFamily: FONT_FAMILY.bold,
+    letterSpacing: -0.4,
+    fontVariant: ['tabular-nums']
+  },
+  subtitle: {
+    marginTop: 2,
+    fontFamily: FONT_FAMILY.regular
+  }
+});

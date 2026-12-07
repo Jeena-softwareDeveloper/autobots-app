@@ -1,87 +1,59 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
+  Bot,
   ChevronDown,
-  ChevronRight,
-  FileSpreadsheet,
-  FileText,
-  Home,
-  IndianRupee,
-  Link2,
-  Megaphone,
-  MessageCircle,
-  Plus,
-  Settings,
-  X
+  ChevronsRight,
+  ChevronUp,
+  EllipsisVertical,
+  Folder,
+  History,
+  LayoutGrid,
+  Settings
 } from 'lucide-react-native';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
-  Animated,
+  BackHandler,
   Dimensions,
-  Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View
 } from 'react-native';
+import Animated, {
+  Easing,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { errorPulse, lightTap, successPulse } from '../../native/haptics';
-import { launchOAuthFlow } from '../../native/oauthBrowser';
+import Svg, { Circle, Path } from 'react-native-svg';
+import { lightTap } from '../../native/haptics';
 import type { AppStackParamList } from '../../navigation/navigationTypes';
-import { knowledgeService } from '../../services/knowledgeService';
-import { tenantService } from '../../services/tenantService';
+import { activitiesService } from '../../services/activitiesService';
+import { inboxService } from '../../services/inboxService';
+import { integrationsService } from '../../services/integrationsService';
+import { subscriptionService } from '../../services/subscriptionService';
 import { useAuthStore } from '../../store/authStore';
 import { useSidebarStore } from '../../store/sidebarStore';
 import { useTenantStore } from '../../store/tenantStore';
-import { useToastStore } from '../../store/toastStore';
-import type { OAuthProvider } from '../../types/tenant.types';
-import { WorkspaceSwitcherSheet } from '../settings/WorkspaceSwitcherSheet';
-import { UpiSetupModal } from '../settings/UpiSetupModal';
+import { useResponsiveScale } from '../../theme/responsive';
+import { CARD_ELEVATION, DESIGN_TOKENS } from '../../theme/tokens';
+import { FONT_FAMILY } from '../../theme/typography';
+import { useAppTheme } from '../../theme/useAppTheme';
+import { formatShortDate } from '../../utils/date';
 import { Avatar } from '../ui/Avatar';
-import { JeenuAvatar } from '../ui/JeenuAvatar';
 
-const DRAWER_WIDTH = Math.min(316, Math.round(Dimensions.get('window').width * 0.84));
-
-const CONNECTED_APP_DEFS: Array<{
-  provider: OAuthProvider;
-  label: string;
-  subtitle: string;
-  bgClass: string;
-  iconColor: string;
-}> = [
-  {
-    provider: 'WHATSAPP_CLOUD',
-    label: 'WhatsApp Business',
-    subtitle: 'Replies, PDF bills & alerts',
-    bgClass: 'bg-[#ECFDF5]',
-    iconColor: '#16A34A'
-  },
-  {
-    provider: 'META_ADS',
-    label: 'Meta Ads',
-    subtitle: 'FB & IG instant leads',
-    bgClass: 'bg-[#EFF6FF]',
-    iconColor: '#2563EB'
-  }
-];
-
-function renderDrawerAppIcon(provider: OAuthProvider, color: string): React.JSX.Element {
-  switch (provider) {
-    case 'WHATSAPP_CLOUD':
-      return <MessageCircle size={15} strokeWidth={2} color={color} />;
-    case 'META_ADS':
-      return <Megaphone size={15} strokeWidth={2} color={color} />;
-  }
-}
+const SCREEN_WIDTH = Dimensions.get('window').width;
 
 export function LeftAgentDrawer(): React.JSX.Element {
   const insets = useSafeAreaInsets();
-  const queryClient = useQueryClient();
+  const { colors, isDark } = useAppTheme();
+  const { rf } = useResponsiveScale();
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
-  const showToast = useToastStore((s) => s.showToast);
 
   const isOpen = useSidebarStore((s) => s.isOpen);
   const closeSidebar = useSidebarStore((s) => s.closeSidebar);
@@ -90,501 +62,738 @@ export function LeftAgentDrawer(): React.JSX.Element {
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
   const activeTenant = useTenantStore((s) => s.activeTenant);
 
-  const [docsExpanded, setDocsExpanded] = useState(true);
-  const [busyProvider, setBusyProvider] = useState<OAuthProvider | null>(null);
-  const [switcherOpen, setSwitcherOpen] = useState(false);
-  const [upiModalOpen, setUpiModalOpen] = useState(false);
-
-  const slideX = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
+  const [queriesWarm, setQueriesWarm] = useState(false);
+  const [schedulesExpanded, setSchedulesExpanded] = useState(true);
+  const progress = useSharedValue(isOpen ? 1 : 0);
 
   useEffect(() => {
-    Animated.timing(slideX, {
-      toValue: isOpen ? 0 : -DRAWER_WIDTH,
-      duration: 210,
-      useNativeDriver: true
-    }).start();
-  }, [isOpen, slideX]);
+    const timer = setTimeout(() => {
+      setQueriesWarm(true);
+    }, 550);
+    return () => clearTimeout(timer);
+  }, []);
 
-  const docsQuery = useQuery({
-    queryKey: ['knowledge-documents', activeTenantId],
-    queryFn: () => knowledgeService.listDocuments(),
-    enabled: Boolean(activeTenantId) && isOpen,
-    staleTime: 20000
+  useEffect(() => {
+    progress.value = withTiming(isOpen ? 1 : 0, {
+      duration: isOpen ? 235 : 190,
+      easing: Easing.out(Easing.cubic)
+    });
+  }, [isOpen, progress]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      closeSidebar();
+      return true;
+    });
+    return () => sub.remove();
+  }, [closeSidebar, isOpen]);
+
+  const overlayAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: progress.value
+  }));
+
+  const drawerAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateX: interpolate(progress.value, [0, 1], [-SCREEN_WIDTH, 0])
+      }
+    ]
+  }));
+
+  const queriesEnabled = Boolean(activeTenantId) && (isOpen || queriesWarm);
+
+  const catalogQuery = useQuery({
+    queryKey: ['integrations-catalog', activeTenantId],
+    queryFn: () => integrationsService.listCatalog(),
+    enabled: queriesEnabled,
+    staleTime: 60000
   });
 
-  const oauthQuery = useQuery({
-    queryKey: ['oauth-connections', activeTenantId],
-    queryFn: () => tenantService.getOAuthConnections(),
-    enabled: Boolean(activeTenantId) && isOpen,
-    staleTime: 15000
+  const liveActivitiesQuery = useQuery({
+    queryKey: ['activities-live', activeTenantId, 'all'],
+    queryFn: () => activitiesService.getLiveActivities('all'),
+    enabled: queriesEnabled,
+    staleTime: 25000
   });
 
-  const upiQuery = useQuery({
-    queryKey: ['upi-config', activeTenantId],
-    queryFn: () => tenantService.getUpiConfig(),
-    enabled: Boolean(activeTenantId) && isOpen,
-    staleTime: 15000
+  const conversationsQuery = useQuery({
+    queryKey: ['sidebar-conversations', activeTenantId],
+    queryFn: () => inboxService.listConversations({ limit: 12 }),
+    enabled: queriesEnabled,
+    staleTime: 25000
   });
 
-  const whatsappQuery = useQuery({
-    queryKey: ['whatsapp-connection', activeTenantId],
-    queryFn: () => tenantService.getWhatsAppConnection(),
-    enabled: Boolean(activeTenantId) && isOpen,
-    staleTime: 15000
+  const subscriptionQuery = useQuery({
+    queryKey: ['subscription', activeTenantId],
+    queryFn: () => subscriptionService.getCurrentSubscription(),
+    enabled: queriesEnabled,
+    staleTime: 30000
   });
 
-  const documents = docsQuery.data?.items ?? [];
-  const connectionMap = new Map(
-    (oauthQuery.data ?? []).map((conn) => [conn.provider, conn])
+  const connectedAppsCount = useMemo(
+    () => (catalogQuery.data ?? []).filter((app) => app.connected).length,
+    [catalogQuery.data]
   );
 
-  const handleOpenKnowledgeBase = (): void => {
+  const dueInvoicesCount = liveActivitiesQuery.data?.pipeline.dueInvoicesCount ?? 0;
+  const waitingChatsCount = liveActivitiesQuery.data?.pipeline.waitingChatsCount ?? 0;
+  const hasAttentionBadge = dueInvoicesCount > 0 || waitingChatsCount > 0;
+
+  const planStatus = subscriptionQuery.data?.planStatus ?? activeTenant?.planStatus ?? 'TRIAL';
+  const planExpiresAt = subscriptionQuery.data?.planExpiresAt ?? null;
+  const isPlanExpired =
+    planExpiresAt !== null &&
+    !Number.isNaN(new Date(planExpiresAt).getTime()) &&
+    new Date(planExpiresAt).getTime() <= Date.now();
+  const isPaidUser = planStatus === 'ACTIVE' && !isPlanExpired;
+
+  const displayName =
+    profile?.fullName?.trim() || activeTenant?.businessName?.trim() || 'Jeenora Owner';
+
+  const scheduleMovements = useMemo(
+    () => (liveActivitiesQuery.data?.movements ?? []).slice(0, 6),
+    [liveActivitiesQuery.data?.movements]
+  );
+
+  const recentConversations = useMemo(
+    () => (conversationsQuery.data?.items ?? []).slice(0, 6),
+    [conversationsQuery.data?.items]
+  );
+
+  const navigateAndClose = (action: () => void): void => {
     lightTap();
     closeSidebar();
-    navigation.navigate('KnowledgeBase');
-  };
-
-  const handlePressApp = async (
-    provider: OAuthProvider,
-    isConnected: boolean
-  ): Promise<void> => {
-    lightTap();
-    if (isConnected) {
-      closeSidebar();
-      navigation.navigate('OAuthConnections', { provider });
-      return;
-    }
-    if (busyProvider) {
-      return;
-    }
-    setBusyProvider(provider);
-    try {
-      const authResult =
-        provider === 'WHATSAPP_CLOUD'
-          ? await tenantService.getWhatsAppConnectUrl()
-          : await tenantService.getOAuthUrl(provider);
-      const authorizationUrl = authResult.authorizationUrl;
-      const result = await launchOAuthFlow(
-        authorizationUrl,
-        provider === 'WHATSAPP_CLOUD' ? 'oauth/whatsapp' : 'oauth/callback'
-      );
-      if (result.status === 'connected') {
-        successPulse();
-        await Promise.all([
-          queryClient.invalidateQueries({
-            queryKey: ['oauth-connections', activeTenantId]
-          }),
-          queryClient.invalidateQueries({
-            queryKey: ['whatsapp-connection', activeTenantId]
-          })
-        ]);
-        showToast({
-          type: 'success',
-          message:
-            provider === 'WHATSAPP_CLOUD'
-              ? 'WhatsApp Business connected'
-              : `${provider} connected`
-        });
-      } else if (result.status === 'error') {
-        errorPulse();
-        showToast({
-          type: 'error',
-          message: result.reason ?? 'OAuth connection failed'
-        });
-      }
-    } catch (error) {
-      errorPulse();
-      showToast({
-        type: 'error',
-        message: error instanceof Error ? error.message : 'Unable to start connection'
-      });
-    } finally {
-      setBusyProvider(null);
-    }
-  };
-
-  const handleOpenProfile = (): void => {
-    lightTap();
-    closeSidebar();
-    navigation.navigate('MainTabs', { screen: 'ProfileTab' });
+    action();
   };
 
   return (
-    <>
-      <Modal
-        visible={isOpen}
-        transparent
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={closeSidebar}
+    <Animated.View
+      pointerEvents={isOpen ? 'auto' : 'none'}
+      style={[styles.overlayWrap, overlayAnimatedStyle]}
+    >
+      <View
+        style={[
+          styles.backdrop,
+          { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.22)' }
+        ]}
+      />
+
+      <Animated.View
+        style={[
+          styles.drawerContainer,
+          drawerAnimatedStyle,
+          {
+            backgroundColor: colors.canvas,
+            paddingTop: Math.max(insets.top, 10) + 6
+          }
+        ]}
       >
-        <View className="flex-1 flex-row">
-          <Animated.View
-            style={{
-              width: DRAWER_WIDTH,
-              paddingTop: Math.max(insets.top, 12),
-              transform: [{ translateX: slideX }],
-              borderRightWidth: StyleSheet.hairlineWidth,
-              borderRightColor: '#E2E8F0'
-            }}
-            className="h-full bg-[#F8FAFC]"
+        <View style={styles.flexOne}>
+          <View style={styles.topHeader}>
+            <View style={styles.brandHeaderLeft}>
+              <View
+                style={[
+                  styles.brandMarkCircle,
+                  {
+                    backgroundColor: isDark ? '#1E3A8A' : '#EFF6FF',
+                    borderColor: isDark ? '#2563EB' : '#BFDBFE'
+                  }
+                ]}
+              >
+                <Svg width={17} height={17} viewBox="0 0 32 32" fill="none">
+                  <Path
+                    d="M10 6 H23 M18 6 V19.5 C18 24.2 14.4 27 9.8 27 C6.6 27 4.5 25 4.5 22"
+                    stroke={isDark ? '#FFFFFF' : DESIGN_TOKENS.primary}
+                    strokeWidth={3.4}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <Circle
+                    cx={24.5}
+                    cy={23.5}
+                    r={2.2}
+                    fill={isDark ? '#60A5FA' : DESIGN_TOKENS.primary}
+                  />
+                </Svg>
+              </View>
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.userNameText,
+                  { fontSize: rf(17), color: colors.textPrimary }
+                ]}
+              >
+                Jeenora AI
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              activeOpacity={0.78}
+              onPress={() => {
+                lightTap();
+                closeSidebar();
+              }}
+              style={[
+                styles.circleBtn,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border
+                }
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Close navigation drawer"
+            >
+              <ChevronsRight size={19} strokeWidth={2} color={colors.textPrimary} />
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView
+            style={styles.flexOne}
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
           >
-            <View className="flex-row items-center justify-between border-b border-[#E2E8F0] bg-white px-4 pb-3">
-              <Pressable
-                onPress={() => {
-                  lightTap();
-                  closeSidebar();
-                  setSwitcherOpen(true);
-                }}
-                className="flex-1 flex-row items-center gap-2.5 pr-2"
+            <View
+              style={[
+                styles.menuGroupCard,
+                CARD_ELEVATION,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border
+                }
+              ]}
+            >
+              <TouchableOpacity
+                activeOpacity={0.76}
+                onPress={() =>
+                  navigateAndClose(() =>
+                    navigation.navigate('MainTabs', { screen: 'ActivitiesTab' })
+                  )
+                }
+                style={[styles.menuItemRow, { borderBottomColor: colors.border }]}
                 accessibilityRole="button"
               >
-                <JeenuAvatar size="sm" />
-                <View className="flex-shrink">
-                  <View className="flex-row items-center gap-1">
-                    <Text
-                      style={{ fontSize: 15.5, fontWeight: '700', letterSpacing: -0.2 }}
-                      className="text-[#0F172A]"
-                    >
-                      Jeenu Agent
-                    </Text>
-                    <ChevronDown size={14} strokeWidth={2} color="#64748B" />
-                  </View>
+                <History size={19} strokeWidth={1.9} color={colors.textPrimary} />
+                <Text
+                  style={[
+                    styles.menuItemText,
+                    { fontSize: rf(14.5), color: colors.textPrimary }
+                  ]}
+                >
+                  Live Bots
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.76}
+                onPress={() => navigateAndClose(() => navigation.navigate('Apps'))}
+                style={[styles.menuItemRow, { borderBottomColor: colors.border }]}
+                accessibilityRole="button"
+              >
+                <LayoutGrid size={19} strokeWidth={1.9} color={colors.textPrimary} />
+                <Text
+                  style={[
+                    styles.menuItemText,
+                    { fontSize: rf(14.5), color: colors.textPrimary }
+                  ]}
+                >
+                  Connected Apps
+                </Text>
+                <View
+                  style={[
+                    styles.countPill,
+                    {
+                      backgroundColor: isDark ? '#172554' : '#EFF6FF'
+                    }
+                  ]}
+                >
                   <Text
-                    numberOfLines={1}
-                    style={{ fontSize: 11.5 }}
-                    className="text-[#64748B]"
+                    style={[
+                      styles.countPillText,
+                      {
+                        fontSize: rf(11),
+                        color: isDark ? '#60A5FA' : DESIGN_TOKENS.primary
+                      }
+                    ]}
                   >
-                    {activeTenant?.businessName ?? 'Workspace'}
+                    {connectedAppsCount} Active
                   </Text>
                 </View>
-              </Pressable>
+              </TouchableOpacity>
 
-              <Pressable
-                onPress={() => {
-                  lightTap();
-                  closeSidebar();
-                }}
-                hitSlop={8}
-                className="h-9 w-9 items-center justify-center rounded-full border border-[#E2E8F0] bg-[#F8FAFC]"
+              <TouchableOpacity
+                activeOpacity={0.76}
+                onPress={() =>
+                  navigateAndClose(() => navigation.navigate('BusinessInbox'))
+                }
+                style={[styles.menuItemRow, { borderBottomColor: colors.border }]}
                 accessibilityRole="button"
-                accessibilityLabel="Close drawer"
               >
-                <X size={16} strokeWidth={2} color="#0F172A" />
-              </Pressable>
+                <Folder size={19} strokeWidth={1.9} color={colors.textPrimary} />
+                <Text
+                  style={[
+                    styles.menuItemText,
+                    { fontSize: rf(14.5), color: colors.textPrimary }
+                  ]}
+                >
+                  Business &amp; Inbox
+                </Text>
+                {hasAttentionBadge ? <View style={styles.attentionDot} /> : null}
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.76}
+                onPress={() => navigateAndClose(() => navigation.navigate('BotConfig'))}
+                style={styles.menuItemLastRow}
+                accessibilityRole="button"
+              >
+                <Bot size={19} strokeWidth={1.9} color={colors.textPrimary} />
+                <Text
+                  style={[
+                    styles.menuItemText,
+                    { fontSize: rf(14.5), color: colors.textPrimary }
+                  ]}
+                >
+                  Jeenu Bot
+                </Text>
+              </TouchableOpacity>
             </View>
 
-            <ScrollView
-              className="flex-1"
-              contentContainerClassName="gap-4 px-3.5 py-4"
-              showsVerticalScrollIndicator={false}
+            <TouchableOpacity
+              activeOpacity={0.86}
+              onPress={() =>
+                navigateAndClose(() => navigation.navigate('SubscriptionPlans'))
+              }
+              style={styles.proBanner}
+              accessibilityRole="button"
             >
-              <Pressable
-                onPress={() => {
-                  lightTap();
-                  closeSidebar();
-                  navigation.navigate('MainTabs', { screen: 'HomeTab' });
-                }}
-                style={({ pressed }) => (pressed ? { opacity: 0.78 } : undefined)}
-                className="flex-row items-center gap-3 rounded-2xl border border-[#E2E8F0] bg-white px-3.5 py-3"
-                accessibilityRole="button"
-                accessibilityLabel="Go to Home"
-              >
-                <View className="h-8 w-8 items-center justify-center rounded-xl bg-[#EFF6FF]">
-                  <Home size={16} strokeWidth={2} color="#2563EB" />
+              <View style={styles.proBannerLeft}>
+                <Svg width={22} height={22} viewBox="0 0 32 32" fill="none">
+                  <Path
+                    d="M10 6 H23 M18 6 V19.5 C18 24.2 14.4 27 9.8 27 C6.6 27 4.5 25 4.5 22"
+                    stroke="#FFFFFF"
+                    strokeWidth={3.2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <Circle cx={24.5} cy={23.5} r={2.2} fill="#93C5FD" />
+                </Svg>
+                <View style={styles.flexOne}>
+                  <Text style={[styles.proTitle, { fontSize: rf(14.5) }]}>
+                    Jeenora Pro
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.proSub, { fontSize: rf(11.8) }]}
+                  >
+                    {isPaidUser
+                      ? 'Active plan · Unlimited AI & Voice'
+                      : 'Early access to new features'}
+                  </Text>
                 </View>
-                <Text style={{ fontSize: 14, fontWeight: '700' }} className="flex-1 text-[#0F172A]">
-                  Home
+              </View>
+
+              <View style={styles.upgradeBtn}>
+                <Text style={[styles.upgradeBtnText, { fontSize: rf(12.5) }]}>
+                  {isPaidUser ? 'Manage' : 'Upgrade'}
                 </Text>
-                <ChevronRight size={16} color="#94A3B8" />
-              </Pressable>
+              </View>
+            </TouchableOpacity>
 
-              <View className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white">
-                <Pressable
-                  onPress={() => {
-                    lightTap();
-                    setDocsExpanded((prev) => !prev);
-                  }}
-                  className="flex-row items-center justify-between px-3.5 py-3"
-                  accessibilityRole="button"
-                >
-                  <View className="flex-1 flex-row items-center gap-2">
-                    <FileSpreadsheet size={16} strokeWidth={2} color="#2563EB" />
-                    <Text style={{ fontSize: 13.5, fontWeight: '700' }} className="text-[#0F172A]">
-                      Business Documents
-                    </Text>
-                    <View className="rounded-full bg-[#EFF6FF] px-2 py-0.5">
-                      <Text
-                        style={{
-                          fontSize: 11,
-                          fontWeight: '700',
-                          fontVariant: ['tabular-nums']
-                        }}
-                        className="text-[#2563EB]"
-                      >
-                        {documents.length}
-                      </Text>
-                    </View>
-                  </View>
-                  {docsExpanded ? (
-                    <ChevronDown size={16} color="#64748B" />
-                  ) : (
-                    <ChevronRight size={16} color="#64748B" />
-                  )}
-                </Pressable>
+            <TouchableOpacity
+              activeOpacity={0.74}
+              onPress={() => {
+                lightTap();
+                setSchedulesExpanded((prev) => !prev);
+              }}
+              style={styles.sectionHeaderRow}
+              accessibilityRole="button"
+            >
+              <Text
+                style={[
+                  styles.sectionHeaderText,
+                  { fontSize: rf(12.5), color: colors.textMuted }
+                ]}
+              >
+                Schedules
+              </Text>
+              {schedulesExpanded ? (
+                <ChevronUp size={16} strokeWidth={2} color={colors.textMuted} />
+              ) : (
+                <ChevronDown size={16} strokeWidth={2} color={colors.textMuted} />
+              )}
+            </TouchableOpacity>
 
-                {docsExpanded ? (
-                  <View className="gap-2 border-t border-[#E2E8F0] px-3.5 py-3">
-                    {docsQuery.isLoading ? (
-                      <ActivityIndicator size="small" color="#2563EB" />
-                    ) : documents.length === 0 ? (
-                      <Text style={{ fontSize: 12, lineHeight: 17 }} className="text-[#64748B]">
-                        Upload PDF catalogs, Excel sheets (.xlsx/.csv), and Price Lists so Jeenu can quote prices accurately.
-                      </Text>
-                    ) : (
-                      documents.slice(0, 4).map((doc) => {
-                        const ready = doc.status === 'READY';
-                        return (
-                          <Pressable
-                            key={doc.id}
-                            onPress={handleOpenKnowledgeBase}
-                            className="flex-row items-center justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2"
-                            accessibilityRole="button"
-                          >
-                            <View className="flex-1 flex-row items-center gap-2 pr-2">
-                              <FileText size={14} strokeWidth={2} color="#475569" />
-                              <View className="flex-1">
-                                <Text
-                                  numberOfLines={1}
-                                  style={{ fontSize: 12.5, fontWeight: '600' }}
-                                  className="text-[#0F172A]"
-                                >
-                                  {doc.title}
-                                </Text>
-                                <Text style={{ fontSize: 10.5 }} className="text-[#64748B]">
-                                  {doc.docType.replace('_', ' ')}
-                                </Text>
-                              </View>
-                            </View>
-                            <View
-                              className={`rounded-full px-2 py-0.5 ${
-                                ready ? 'bg-[#ECFDF5]' : 'bg-[#EFF6FF]'
-                              }`}
-                            >
-                              <Text
-                                style={{ fontSize: 10, fontWeight: '700' }}
-                                className={ready ? 'text-[#16A34A]' : 'text-[#2563EB]'}
-                              >
-                                {doc.status}
-                              </Text>
-                            </View>
-                          </Pressable>
-                        );
-                      })
-                    )}
-
-                    <Pressable
-                      onPress={handleOpenKnowledgeBase}
-                      className="min-h-[38px] flex-row items-center justify-center gap-1.5 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-3"
+            {schedulesExpanded ? (
+              <View style={styles.conversationsList}>
+                {scheduleMovements.length > 0 ? (
+                  scheduleMovements.map((item) => (
+                    <TouchableOpacity
+                      key={item.id}
+                      activeOpacity={0.74}
+                      onPress={() =>
+                        navigateAndClose(() => {
+                          if (item.target.kind === 'chat') {
+                            navigation.navigate('ChatDetail', {
+                              conversationId: item.target.conversationId,
+                              contactName: item.target.contactName,
+                              contactPhone: item.target.contactPhone,
+                              leadStatus: item.target.leadStatus
+                            });
+                          } else if (item.target.kind === 'lead') {
+                            navigation.navigate('LeadDetail', {
+                              leadId: item.target.leadId
+                            });
+                          } else {
+                            navigation.navigate('InvoiceDetail', {
+                              invoiceId: item.target.invoiceId
+                            });
+                          }
+                        })
+                      }
+                      style={styles.conversationRow}
                       accessibilityRole="button"
                     >
-                      <Plus size={14} strokeWidth={2.2} color="#2563EB" />
-                      <Text style={{ fontSize: 12, fontWeight: '600' }} className="text-[#2563EB]">
-                        Upload PDF / Excel / Price List
-                      </Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-              </View>
-
-              <View className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white">
-                <View className="flex-row items-center justify-between border-b border-[#E2E8F0] px-3.5 py-3">
-                  <View className="flex-row items-center gap-2">
-                    <Link2 size={16} strokeWidth={2} color="#16A34A" />
-                    <Text style={{ fontSize: 13.5, fontWeight: '700' }} className="text-[#0F172A]">
-                      Connected Apps
-                    </Text>
-                  </View>
-                  <Pressable
-                    onPress={() => {
-                      lightTap();
-                      closeSidebar();
-                      navigation.navigate('OAuthConnections');
-                    }}
-                    accessibilityRole="button"
-                  >
-                    <Text style={{ fontSize: 11.5, fontWeight: '600' }} className="text-[#2563EB]">
-                      Manage
-                    </Text>
-                  </Pressable>
-                </View>
-
-                <View className="gap-2 p-3">
-                  {CONNECTED_APP_DEFS.map((item) => {
-                    const conn = connectionMap.get(item.provider);
-                    const isWa = item.provider === 'WHATSAPP_CLOUD';
-                    const isConnected = isWa
-                      ? whatsappQuery.data?.status === 'CONNECTED' || conn?.status === 'CONNECTED'
-                      : conn?.status === 'CONNECTED';
-                    const displaySubtitle = isWa
-                      ? whatsappQuery.data?.displayPhoneNumber ??
-                        conn?.externalAccountId ??
-                        item.subtitle
-                      : conn?.externalAccountId ?? item.subtitle;
-                    const isBusy = busyProvider === item.provider;
-
-                    return (
-                      <Pressable
-                        key={item.provider}
-                        onPress={() => void handlePressApp(item.provider, isConnected)}
-                        disabled={Boolean(busyProvider)}
-                        className="flex-row items-center justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2"
-                        accessibilityRole="button"
-                      >
-                        <View className="flex-1 flex-row items-center gap-2.5 pr-2">
-                          <View
-                            className={`h-8 w-8 items-center justify-center rounded-xl ${item.bgClass}`}
-                          >
-                            {renderDrawerAppIcon(item.provider, item.iconColor)}
-                          </View>
-                          <View className="flex-1">
-                            <Text
-                              numberOfLines={1}
-                              style={{ fontSize: 13, fontWeight: '600' }}
-                              className="text-[#0F172A]"
-                            >
-                              {item.label}
-                            </Text>
-                            <Text numberOfLines={1} style={{ fontSize: 11 }} className="text-[#64748B]">
-                              {displaySubtitle}
-                            </Text>
-                          </View>
-                        </View>
-
-                        {isBusy ? (
-                          <ActivityIndicator size="small" color="#2563EB" />
-                        ) : (
-                          <View
-                            className={`rounded-full px-2.5 py-1 ${
-                              isConnected ? 'bg-[#ECFDF5]' : 'bg-[#EFF6FF]'
-                            }`}
-                          >
-                            <Text
-                              style={{ fontSize: 11, fontWeight: '700' }}
-                              className={isConnected ? 'text-[#16A34A]' : 'text-[#2563EB]'}
-                            >
-                              {isConnected ? 'Connected' : 'Connect'}
-                            </Text>
-                          </View>
-                        )}
-                      </Pressable>
-                    );
-                  })}
-
-                  <Pressable
-                    onPress={() => {
-                      lightTap();
-                      setUpiModalOpen(true);
-                    }}
-                    className="flex-row items-center justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-2"
-                    accessibilityRole="button"
-                  >
-                    <View className="flex-1 flex-row items-center gap-2.5 pr-2">
-                      <View className="h-8 w-8 items-center justify-center rounded-xl bg-[#ECFDF5]">
-                        <IndianRupee size={15} strokeWidth={2} color="#16A34A" />
-                      </View>
-                      <View className="flex-1">
+                      <View style={styles.flexOne}>
                         <Text
                           numberOfLines={1}
-                          style={{ fontSize: 13, fontWeight: '600' }}
-                          className="text-[#0F172A]"
+                          style={[
+                            styles.conversationTitle,
+                            { fontSize: rf(14.5), color: colors.textPrimary }
+                          ]}
                         >
-                          Direct UPI ID
+                          {item.title}
                         </Text>
-                        <Text numberOfLines={1} style={{ fontSize: 11 }} className="text-[#64748B]">
-                          {upiQuery.data?.upiId ?? 'Zero-fee customer payments'}
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.conversationMeta,
+                            { fontSize: rf(12), color: colors.textMuted }
+                          ]}
+                        >
+                          {item.description}
                         </Text>
                       </View>
-                    </View>
-
-                    <View
-                      className={`rounded-full px-2.5 py-1 ${
-                        upiQuery.data?.isConfigured ? 'bg-[#ECFDF5]' : 'bg-[#EFF6FF]'
-                      }`}
+                      <EllipsisVertical
+                        size={16}
+                        strokeWidth={1.8}
+                        color={colors.textMuted}
+                      />
+                    </TouchableOpacity>
+                  ))
+                ) : recentConversations.length > 0 ? (
+                  recentConversations.map((conv) => (
+                    <TouchableOpacity
+                      key={conv.id}
+                      activeOpacity={0.74}
+                      onPress={() =>
+                        navigateAndClose(() =>
+                          navigation.navigate('ChatDetail', {
+                            conversationId: conv.id,
+                            contactName: conv.lead.contactName,
+                            contactPhone: conv.lead.contactPhone,
+                            leadStatus: conv.lead.status
+                          })
+                        )
+                      }
+                      style={styles.conversationRow}
+                      accessibilityRole="button"
                     >
-                      <Text
-                        style={{ fontSize: 11, fontWeight: '700' }}
-                        className={
-                          upiQuery.data?.isConfigured ? 'text-[#16A34A]' : 'text-[#2563EB]'
-                        }
-                      >
-                        {upiQuery.data?.isConfigured ? 'Connected' : 'Add UPI ID'}
-                      </Text>
-                    </View>
-                  </Pressable>
-                </View>
+                      <View style={styles.flexOne}>
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.conversationTitle,
+                            { fontSize: rf(14.5), color: colors.textPrimary }
+                          ]}
+                        >
+                          {conv.lead.contactName}
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.conversationMeta,
+                            { fontSize: rf(12), color: colors.textMuted }
+                          ]}
+                        >
+                          {conv.lastMessagePreview?.trim() ||
+                            formatShortDate(conv.lastMessageAt ?? conv.updatedAt)}
+                        </Text>
+                      </View>
+                      <EllipsisVertical
+                        size={16}
+                        strokeWidth={1.8}
+                        color={colors.textMuted}
+                      />
+                    </TouchableOpacity>
+                  ))
+                ) : (
+                  <Text
+                    style={[
+                      styles.emptyConvText,
+                      { fontSize: rf(13), color: colors.textMuted }
+                    ]}
+                  >
+                    Upcoming follow-up schedules will appear here.
+                  </Text>
+                )}
               </View>
-            </ScrollView>
+            ) : null}
+          </ScrollView>
 
-            <View
-              style={{
-                paddingBottom: Math.max(insets.bottom, 12),
-                borderTopWidth: StyleSheet.hairlineWidth,
-                borderTopColor: '#E2E8F0'
-              }}
-              className="bg-white px-3.5 pt-3"
+          <View
+            style={[
+              styles.bottomBar,
+              {
+                paddingBottom: Math.max(insets.bottom, 10) + 6,
+                backgroundColor: colors.canvas,
+                borderTopColor: colors.border
+              }
+            ]}
+          >
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() =>
+                navigateAndClose(() => navigation.navigate('ProfileSettings'))
+              }
+              style={styles.profileRow}
+              accessibilityRole="button"
+              accessibilityLabel="Open account profile"
             >
-              <Pressable
-                onPress={handleOpenProfile}
-                style={({ pressed }) => (pressed ? { opacity: 0.78 } : undefined)}
-                className="flex-row items-center justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2.5"
-                accessibilityRole="button"
-                accessibilityLabel="Open profile and settings"
+              <Avatar
+                fullName={displayName}
+                avatarUrl={profile?.avatarUrl}
+                size="sm"
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.userNameText,
+                  { fontSize: rf(15), color: colors.textPrimary }
+                ]}
               >
-                <View className="flex-1 flex-row items-center gap-2.5 pr-2">
-                  <Avatar
-                    fullName={profile?.fullName}
-                    avatarUrl={profile?.avatarUrl}
-                    size="sm"
-                  />
-                  <View className="flex-1">
-                    <Text
-                      numberOfLines={1}
-                      style={{ fontSize: 13.5, fontWeight: '600' }}
-                      className="text-[#0F172A]"
-                    >
-                      {profile?.fullName || 'Business Owner'}
-                    </Text>
-                    <Text numberOfLines={1} style={{ fontSize: 11 }} className="text-[#64748B]">
-                      {activeTenant?.businessName ?? 'Account & Settings'}
-                    </Text>
-                  </View>
-                </View>
-                <Settings size={17} strokeWidth={1.9} color="#475569" />
-              </Pressable>
-            </View>
-          </Animated.View>
+                {displayName}
+              </Text>
+            </TouchableOpacity>
 
-          <Pressable
-            onPress={closeSidebar}
-            className="flex-1 bg-black/35"
-            accessibilityRole="button"
-            accessibilityLabel="Dismiss sidebar"
-          />
+            <TouchableOpacity
+              activeOpacity={0.78}
+              onPress={() =>
+                navigateAndClose(() => navigation.navigate('ProfileSettings'))
+              }
+              style={[
+                styles.bottomCircleBtn,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border
+                }
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Open settings"
+            >
+              <Settings size={19} strokeWidth={1.9} color={colors.textPrimary} />
+            </TouchableOpacity>
+          </View>
         </View>
-      </Modal>
-
-      <WorkspaceSwitcherSheet
-        visible={switcherOpen}
-        onClose={() => setSwitcherOpen(false)}
-      />
-
-      <UpiSetupModal
-        visible={upiModalOpen}
-        initialUpiId={upiQuery.data?.upiId}
-        initialPayeeName={upiQuery.data?.upiPayeeName}
-        onClose={() => setUpiModalOpen(false)}
-      />
-    </>
+      </Animated.View>
+    </Animated.View>
   );
 }
+
+const styles = StyleSheet.create({
+  flexOne: {
+    flex: 1
+  },
+  overlayWrap: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 40
+  },
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0
+  },
+  drawerContainer: {
+    width: '100%',
+    height: '100%'
+  },
+  topHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingBottom: 14,
+    gap: 12
+  },
+  profileRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11
+  },
+  userNameText: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.semibold
+  },
+  circleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingBottom: 20
+  },
+  menuGroupCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden'
+  },
+  menuItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingHorizontal: 16,
+    minHeight: 52,
+    borderBottomWidth: StyleSheet.hairlineWidth
+  },
+  menuItemLastRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    paddingHorizontal: 16,
+    minHeight: 52
+  },
+  menuItemText: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.medium
+  },
+  countPill: {
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3
+  },
+  countPillText: {
+    fontFamily: FONT_FAMILY.semibold
+  },
+  attentionDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#F59E0B'
+  },
+  proBanner: {
+    marginTop: 14,
+    borderRadius: 16,
+    backgroundColor: '#2563EB',
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10
+  },
+  proBannerLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11
+  },
+  proTitle: {
+    color: '#FFFFFF',
+    fontFamily: FONT_FAMILY.bold
+  },
+  proSub: {
+    marginTop: 1,
+    color: '#DBEAFE',
+    fontFamily: FONT_FAMILY.regular
+  },
+  upgradeBtn: {
+    backgroundColor: '#1D4ED8',
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+    paddingHorizontal: 14,
+    paddingVertical: 7
+  },
+  upgradeBtnText: {
+    color: '#FFFFFF',
+    fontFamily: FONT_FAMILY.semibold
+  },
+  sectionHeaderRow: {
+    marginTop: 20,
+    marginBottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2
+  },
+  sectionHeaderText: {
+    fontFamily: FONT_FAMILY.medium
+  },
+  conversationsList: {
+    gap: 4
+  },
+  conversationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    paddingHorizontal: 2,
+    gap: 10
+  },
+  conversationTitle: {
+    fontFamily: FONT_FAMILY.medium
+  },
+  conversationMeta: {
+    marginTop: 2,
+    fontFamily: FONT_FAMILY.regular
+  },
+  emptyConvText: {
+    paddingVertical: 14,
+    fontFamily: FONT_FAMILY.regular
+  },
+  brandHeaderLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10
+  },
+  brandMarkCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  bottomBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth
+  },
+  bottomCircleBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center'
+  }
+});

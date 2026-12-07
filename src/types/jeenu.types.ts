@@ -1,0 +1,163 @@
+import type { VoiceParseDraft } from './billing.types';
+import type { IntegrationAuthType } from './integrations.types';
+import type { Lead } from './lead.types';
+import type { RecoveryDueItem } from './recovery.types';
+import type { DashboardSummary } from './tenant.types';
+
+export type JeenuIntent =
+  | 'GENERAL_CHAT'
+  | 'SHOW_DASHBOARD'
+  | 'DRAFT_INVOICE'
+  | 'OVERDUE_DUES'
+  | 'HOT_LEADS'
+  | 'DISCOVER_LEADS'
+  | 'CAPTURE_LEAD'
+  | 'CREATE_META_AD'
+  | 'LIST_META_ADS'
+  | 'CONNECT_APP'
+  | 'ACTION_IDEAS'
+  | 'UPDATE_SKILL';
+
+export interface MetaAdCampaignResult {
+  mode: 'CREATED' | 'NEEDS_CONNECTION' | 'ERROR';
+  connected: boolean;
+  adAccountId: string | null;
+  adAccountName: string | null;
+  currency: string;
+  campaignId: string | null;
+  adSetId: string | null;
+  adId: string | null;
+  status: 'PAUSED' | 'ACTIVE' | 'DRAFT';
+  adsManagerUrl: string | null;
+  draft: {
+    campaignName: string;
+    objective: string;
+    dailyBudgetInr: number;
+    city: string;
+    targetAudience: string;
+    headline: string;
+    primaryText: string;
+    destinationUrl: string;
+  };
+  note: string | null;
+}
+
+export interface JeenuChatHistoryMessage {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export interface JeenuChatPayload {
+  message: string;
+  history?: JeenuChatHistoryMessage[];
+}
+
+export type JeenuUiWidget =
+  | {
+      type: 'DASHBOARD_SUMMARY';
+      data: {
+        summary: DashboardSummary | null;
+        leadsTodayCount: number;
+        billedTodayPaise: string;
+        overdueTotalPaise: string;
+        overdueCount: number;
+        collectedTodayPaise: string;
+        metaConnected: boolean;
+        whatsappConnected: boolean;
+        upiConnected: boolean;
+      };
+    }
+  | {
+      type: 'INVOICE_DRAFT';
+      data: {
+        draft: VoiceParseDraft;
+      };
+    }
+  | {
+      type: 'OVERDUE_DUES';
+      data: {
+        dues: RecoveryDueItem[];
+        overdueTotalPaise: string;
+        overdueCount: number;
+      };
+    }
+  | {
+      type: 'HOT_LEADS';
+      data: {
+        leads: Lead[];
+        filterLabel: string;
+      };
+    }
+  | {
+      type: 'META_AD_CAMPAIGN';
+      data: {
+        result: MetaAdCampaignResult;
+        pendingActionId?: string | null;
+        previewType?: string;
+      };
+    }
+  | {
+      type: 'META_AD_PREVIEW';
+      data: {
+        result?: MetaAdCampaignResult;
+        pendingActionId?: string | null;
+        headline?: string;
+        primaryText?: string;
+        city?: string;
+        dailyBudgetInr?: number;
+        targetAudience?: string;
+      };
+    }
+  | {
+      type: 'SOCIAL_POST_PREVIEW';
+      data: {
+        pendingActionId?: string | null;
+        appKey?: string;
+        displayName?: string;
+        actionKey?: string;
+        actionName?: string;
+        payload?: Record<string, unknown>;
+      };
+    }
+  | {
+      type: 'CONNECT_APP';
+      data: {
+        appKey: string;
+        displayName: string;
+        description: string;
+        authType: IntegrationAuthType;
+        hasPlatformCredentials: boolean;
+        requestedGoal: string | null;
+        connectEndpoint: string;
+      };
+    }
+  | {
+      type: 'ACTION_IDEAS';
+      data: {
+        topic: string;
+        ideas: Array<{
+          title: string;
+          impact: string;
+          steps: string[];
+          appRequired?: string | null;
+          promptToExecute: string;
+        }>;
+      };
+    };
+
+export interface JeenuApprovePayload {
+  pendingActionId: string;
+  decision?: 'APPROVE' | 'REJECT';
+}
+
+export interface JeenuApproveResult {
+  executed: boolean;
+  status: 'EXECUTED' | 'REJECTED';
+  result?: Record<string, unknown>;
+}
+
+export interface JeenuChatResult {
+  replyText: string;
+  intent: JeenuIntent;
+  uiWidget: JeenuUiWidget | null;
+}

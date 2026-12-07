@@ -1,7 +1,8 @@
 import { Search, X } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import { TextInput, TouchableOpacity, View } from 'react-native';
-import { COLORS } from '../../config/theme';
+import { useResponsiveScale } from '../../theme/responsive';
+import { useAppTheme } from '../../theme/useAppTheme';
 
 export interface SearchInputProps {
   value?: string;
@@ -20,6 +21,8 @@ export function SearchInput({
   placeholder = 'Search...',
   containerClassName = ''
 }: SearchInputProps): React.JSX.Element {
+  const { colors } = useAppTheme();
+  const { rf } = useResponsiveScale();
   const [internalValue, setInternalValue] = useState(controlledValue ?? '');
   const currentValue = controlledValue !== undefined ? controlledValue : internalValue;
 
@@ -39,17 +42,21 @@ export function SearchInput({
 
   return (
     <View
-      className={`h-10 flex-row items-center rounded-full bg-canvas pl-3.5 pr-1 ${containerClassName}`}
+      style={{
+        backgroundColor: colors.canvas,
+        borderColor: colors.border
+      }}
+      className={`h-10 flex-row items-center rounded-full border pl-3.5 pr-1 ${containerClassName}`}
     >
-      <Search size={16} strokeWidth={1.75} color={COLORS.textMuted} />
+      <Search size={16} strokeWidth={1.75} color={colors.textMuted} />
       <TextInput
         value={currentValue}
         onChangeText={handleChange}
         placeholder={placeholder}
-        placeholderTextColor={COLORS.textMuted}
+        placeholderTextColor={colors.textMuted}
         returnKeyType="search"
-        style={{ fontSize: 14 }}
-        className="ml-2 flex-1 py-1 text-ink"
+        style={{ fontSize: rf(14.5), color: colors.textPrimary }}
+        className="ml-2 flex-1 py-1"
       />
       {currentValue.length > 0 ? (
         <TouchableOpacity
@@ -59,7 +66,7 @@ export function SearchInput({
           accessibilityRole="button"
           accessibilityLabel="Clear search"
         >
-          <X size={18} color={COLORS.textSecondary} />
+          <X size={18} color={colors.textSecondary} />
         </TouchableOpacity>
       ) : null}
     </View>

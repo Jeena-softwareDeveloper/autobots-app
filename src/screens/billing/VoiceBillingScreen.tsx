@@ -1,6 +1,5 @@
-import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import type { CompositeScreenProps } from '@react-navigation/native';
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   useInfiniteQuery,
   useMutation,
@@ -8,7 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { FileText } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 import { InvoiceListCard } from '../../components/billing/InvoiceListCard';
 import { InvoicePreviewCard } from '../../components/billing/InvoicePreviewCard';
 import { VoiceMicButton } from '../../components/billing/VoiceMicButton';
@@ -19,20 +18,20 @@ import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Input';
 import { Loader } from '../../components/ui/Loader';
-import { COLORS } from '../../config/theme';
 import {
   cancelRecording,
   startRecording,
   stopRecording
 } from '../../native/audioRecorder';
 import { errorPulse, successPulse } from '../../native/haptics';
-import type {
-  AppStackParamList,
-  MainTabParamList
-} from '../../navigation/navigationTypes';
+import type { AppStackParamList } from '../../navigation/navigationTypes';
 import { billingService } from '../../services/billingService';
+import { recoveryService } from '../../services/recoveryService';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
+import { useResponsiveScale } from '../../theme/responsive';
+import { FONT_FAMILY } from '../../theme/typography';
+import { useAppTheme } from '../../theme/useAppTheme';
 import type {
   CreateInvoicePayload,
   VoiceParseDraft
@@ -40,15 +39,19 @@ import type {
 import { openDeviceSettings } from '../../utils/permissions';
 import { voiceTextParseSchema } from '../../validations/billing.validation';
 
-type Props = CompositeScreenProps<
-  BottomTabScreenProps<MainTabParamList, 'BillingTab'>,
-  NativeStackScreenProps<AppStackParamList>
->;
+export interface VoiceBillingScreenProps {
+  embedded?: boolean;
+}
 
-export function VoiceBillingScreen({ navigation }: Props): React.JSX.Element {
+export function VoiceBillingScreen({
+  embedded = false
+}: VoiceBillingScreenProps = {}): React.JSX.Element {
+  const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const queryClient = useQueryClient();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
   const showToast = useToastStore((s) => s.showToast);
+  const { colors } = useAppTheme();
+  const { rf } = useResponsiveScale();
 
   const [recording, setRecording] = useState(false);
   const [durationMs, setDurationMs] = useState(0);
@@ -132,6 +135,42 @@ export function VoiceBillingScreen({ navigation }: Props): React.JSX.Element {
     }
   });
 
+  const remindMutation = useMutation({
+    mutationFn: (invoiceId: string) =>
+      recoveryService.createAndSendPaymentLink(invoiceId),
+    onSuccess: () => {
+      successPulse();
+      showToast({
+        type: 'success',
+        message: 'Payment reminder & UPI link queued'
+      });
+    },
+    onError: (error: Error) => {
+      errorPulse();
+      showToast({ type: 'error', message: error.message });
+    }
+  });
+
+  const markPaidMutation = useMutation({
+    mutationFn: (invoiceId: string) => recoveryService.markInvoicePaid(invoiceId),
+    onSuccess: () => {
+      successPulse();
+      void queryClient.invalidateQueries({ queryKey: ['invoices', activeTenantId] });
+      void queryClient.invalidateQueries({ queryKey: ['recovery-dues', activeTenantId] });
+      void queryClient.invalidateQueries({
+        queryKey: ['recovery-summary', activeTenantId]
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['dashboard-summary', activeTenantId]
+      });
+      showToast({ type: 'success', message: 'Invoice marked as paid' });
+    },
+    onError: (error: Error) => {
+      errorPulse();
+      showToast({ type: 'error', message: error.message });
+    }
+  });
+
   const handleToggleRecording = async (): Promise<void> => {
     if (!recording) {
       try {
@@ -186,30 +225,16 @@ export function VoiceBillingScreen({ navigation }: Props): React.JSX.Element {
 
   const isParsing = parseAudioMutation.isPending || parseTextMutation.isPending;
 
-  return (
-    <ScreenWrapper
-      edges={['top']}
-      className="bg-canvas"
-      header={
-        <AppHeader
-          variant="workspace"
-          onPressWorkspace={() => setSwitcherOpen(true)}
-          onPressSettings={() => navigation.navigate('BotConfig')}
-          onPressProfile={() => navigation.navigate('ProfileSettings')}
-        />
-      }
-    >
+  const content = (
+    <View style={[styles.flexOne, { backgroundColor: colors.canvas }]}>
       <FlatList
         data={invoices}
         keyExtractor={(item) => item.id}
-        contentContainerClassName="flex-grow bg-surface pb-6"
-        refreshControl={
-          <RefreshControl
-            refreshing={invoicesQuery.isRefetching}
-            onRefresh={() => void invoicesQuery.refetch()}
-            tintColor={COLORS.primary}
-          />
-        }
+        contentContainerStyle={[
+          styles.listContent,
+          { backgroundColor: colors.surface }
+        ]}
+        overScrollMode="never"
         onEndReached={() => {
           if (invoicesQuery.hasNextPage && !invoicesQuery.isFetchingNextPage) {
             void invoicesQuery.fetchNextPage();
@@ -218,7 +243,9 @@ export function VoiceBillingScreen({ navigation }: Props): React.JSX.Element {
         onEndReachedThreshold={0.4}
         ListHeaderComponent={
           <View>
-            <View className="bg-surface px-4 pb-4 pt-3">
+            <View
+              style={[styles.voiceTopBox, { backgroundColor: colors.surface }]}
+            >
               <VoiceMicButton
                 recording={recording}
                 parsing={isParsing}
@@ -228,11 +255,10 @@ export function VoiceBillingScreen({ navigation }: Props): React.JSX.Element {
               />
 
               <View
-                style={{
-                  borderTopWidth: StyleSheet.hairlineWidth,
-                  borderTopColor: COLORS.border
-                }}
-                className="mt-3 pt-3"
+                style={[
+                  styles.quickNoteWrap,
+                  { borderTopColor: colors.border }
+                ]}
               >
                 <Input
                   value={quickNote}
@@ -244,23 +270,29 @@ export function VoiceBillingScreen({ navigation }: Props): React.JSX.Element {
                   variant="secondary"
                   loading={parseTextMutation.isPending}
                   onPress={handleParseText}
-                  className="mt-2.5"
+                  style={styles.draftBtn}
                 />
               </View>
             </View>
 
-            <View className="h-2 bg-canvas" />
+            <View
+              style={[styles.sectionBand, { backgroundColor: colors.canvas }]}
+            />
 
             <View
-              style={{
-                borderBottomWidth: StyleSheet.hairlineWidth,
-                borderBottomColor: COLORS.border
-              }}
-              className="bg-surface px-4 py-3"
+              style={[
+                styles.sectionTitleBar,
+                {
+                  backgroundColor: colors.surface,
+                  borderBottomColor: colors.border
+                }
+              ]}
             >
               <Text
-                style={{ fontSize: 14, fontWeight: '600' }}
-                className="text-ink"
+                style={[
+                  styles.sectionTitleText,
+                  { fontSize: rf(14.5), color: colors.textPrimary }
+                ]}
               >
                 Recent invoices
               </Text>
@@ -273,6 +305,8 @@ export function VoiceBillingScreen({ navigation }: Props): React.JSX.Element {
             onPress={() =>
               navigation.navigate('InvoiceDetail', { invoiceId: item.id })
             }
+            onPressRemind={() => remindMutation.mutate(item.id)}
+            onPressMarkPaid={() => markPaidMutation.mutate(item.id)}
           />
         )}
         ListEmptyComponent={
@@ -280,7 +314,7 @@ export function VoiceBillingScreen({ navigation }: Props): React.JSX.Element {
             <Loader label="Loading invoices..." />
           ) : (
             <EmptyState
-              icon={<FileText size={26} color={COLORS.primary} />}
+              icon={<FileText size={26} color="#0052CC" />}
               title="No invoices yet"
               description="Tap the microphone above and speak your bill to generate a GST PDF."
             />
@@ -298,10 +332,67 @@ export function VoiceBillingScreen({ navigation }: Props): React.JSX.Element {
         }}
       />
 
-      <WorkspaceSwitcherSheet
-        visible={switcherOpen}
-        onClose={() => setSwitcherOpen(false)}
-      />
+      {!embedded ? (
+        <WorkspaceSwitcherSheet
+          visible={switcherOpen}
+          onClose={() => setSwitcherOpen(false)}
+        />
+      ) : null}
+    </View>
+  );
+
+  if (embedded) {
+    return content;
+  }
+
+  return (
+    <ScreenWrapper
+      edges={['top']}
+      noPadding
+      header={
+        <AppHeader
+          variant="workspace"
+          onPressWorkspace={() => setSwitcherOpen(true)}
+          onPressSettings={() => navigation.navigate('BotConfig')}
+          onPressProfile={() => navigation.navigate('ProfileSettings')}
+        />
+      }
+    >
+      {content}
     </ScreenWrapper>
   );
 }
+
+const styles = StyleSheet.create({
+  flexOne: {
+    flex: 1
+  },
+  listContent: {
+    flexGrow: 1,
+    paddingBottom: 24
+  },
+  voiceTopBox: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 16
+  },
+  quickNoteWrap: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth
+  },
+  draftBtn: {
+    marginTop: 10
+  },
+  sectionBand: {
+    height: 8
+  },
+  sectionTitleBar: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth
+  },
+  sectionTitleText: {
+    fontFamily: FONT_FAMILY.semibold
+  }
+});

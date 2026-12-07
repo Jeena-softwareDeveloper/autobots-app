@@ -10,9 +10,15 @@ import { apiClient } from './apiClient';
 export const subscriptionService = {
   async getActivePlans(): Promise<SubscriptionPlan[]> {
     const response = await apiClient.get<ApiSuccessResponse<SubscriptionPlan[]>>(
-      '/subscriptions/plans'
+      '/plans'
     );
-    return response.data.data;
+    const list = response.data?.data;
+    if (!Array.isArray(list)) {
+      throw new Error('Unexpected response while loading plans');
+    }
+    return [...list]
+      .filter((plan) => plan.isActive !== false)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
   },
 
   async getCurrentSubscription(): Promise<CurrentSubscriptionSummary> {

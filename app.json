@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "scheme": "jeenora",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
       "backgroundColor": "#FFFFFF",
@@ -16,12 +16,10 @@
       "bundleIdentifier": "com.jeenora.business",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Jeenora uses your microphone to turn spoken voice notes into GST invoices.",
-        "NSContactsUsageDescription": "Jeenora uses your contacts so you can quickly pick customers when creating leads or invoices."
+        "NSContactsUsageDescription": "Jeenora uses your contacts so you can quickly pick customers when creating leads or invoices.",
+        "NSCameraUsageDescription": "Jeenora uses your camera to capture photos of price lists, rate cards, and business catalogs.",
+        "NSPhotoLibraryUsageDescription": "Jeenora accesses your photo library so you can upload price list and catalog images."
       }
-    },
-    "androidStatusBar": {
-      "backgroundColor": "#FFFFFF",
-      "barStyle": "dark-content"
     },
     "android": {
       "package": "com.jeenora.business",
@@ -35,7 +33,9 @@
         "android.permission.MODIFY_AUDIO_SETTINGS",
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
-        "android.permission.WRITE_CONTACTS"
+        "android.permission.WRITE_CONTACTS",
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES"
       ]
     },
     "plugins": [
@@ -58,6 +58,14 @@
       "expo-sharing",
       "expo-status-bar",
       "expo-web-browser",
+      "expo-document-picker",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Jeenora accesses your photos so AI can read price lists and catalogs.",
+          "cameraPermission": "Jeenora uses your camera to scan price lists and rate cards."
+        }
+      ],
       [
         "@react-native-google-signin/google-signin",
         {

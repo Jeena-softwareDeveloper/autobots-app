@@ -6,8 +6,10 @@ import {
   Sparkles
 } from 'lucide-react-native';
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { lightTap } from '../../native/haptics';
+import { useResponsiveScale } from '../../theme/responsive';
+import { useAppTheme } from '../../theme/useAppTheme';
 
 export type QuickMenuTagKey = 'bill' | 'dues' | 'chats' | 'leads' | 'daily_brief';
 
@@ -30,15 +32,15 @@ const MENU_TAGS: Array<{
 function renderTagIcon(key: QuickMenuTagKey): React.JSX.Element {
   switch (key) {
     case 'bill':
-      return <Mic size={13} strokeWidth={2} color="#2563EB" />;
+      return <Mic size={14} strokeWidth={2} color="#2563EB" />;
     case 'dues':
-      return <IndianRupee size={13} strokeWidth={2} color="#D97706" />;
+      return <IndianRupee size={14} strokeWidth={2} color="#D97706" />;
     case 'chats':
-      return <MessageSquare size={13} strokeWidth={2} color="#16A34A" />;
+      return <MessageSquare size={14} strokeWidth={2} color="#16A34A" />;
     case 'leads':
-      return <Flame size={13} strokeWidth={2} color="#2563EB" />;
+      return <Flame size={14} strokeWidth={2} color="#2563EB" />;
     case 'daily_brief':
-      return <Sparkles size={13} strokeWidth={2} color="#16A34A" />;
+      return <Sparkles size={14} strokeWidth={2} color="#16A34A" />;
   }
 }
 
@@ -46,8 +48,11 @@ export function QuickMenuTagsBar({
   disabled = false,
   onSelectTag
 }: QuickMenuTagsBarProps): React.JSX.Element {
+  const { colors } = useAppTheme();
+  const { rf } = useResponsiveScale();
+
   return (
-    <View className="bg-[#F8FAFC] pb-1 pt-1.5">
+    <View style={{ backgroundColor: colors.canvas }} className="pb-1 pt-1.5">
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -63,13 +68,19 @@ export function QuickMenuTagsBar({
             }}
             disabled={disabled}
             android_ripple={{ color: 'rgba(37, 99, 235, 0.08)' }}
-            style={({ pressed }) => (pressed ? { opacity: 0.76 } : undefined)}
-            className="min-h-[34px] flex-row items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-white px-3 py-1.5"
+            style={({ pressed }) => [
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border
+              },
+              pressed ? { opacity: 0.76 } : undefined
+            ]}
+            className="min-h-[36px] flex-row items-center gap-1.5 rounded-full border px-3 py-1.5"
             accessibilityRole="button"
             accessibilityLabel={tag.label}
           >
             {renderTagIcon(tag.key)}
-            <Text style={{ fontSize: 12, fontWeight: '600' }} className="text-[#0F172A]">
+            <Text style={{ fontSize: rf(12.5), fontWeight: '600', color: colors.textPrimary }}>
               {tag.label}
             </Text>
           </Pressable>

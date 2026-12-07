@@ -1,3 +1,5 @@
+import { DESIGN_TOKENS } from './tokens';
+
 export type ThemeMode = 'system' | 'light' | 'dark';
 
 export interface ThemeColors {
@@ -18,35 +20,35 @@ export interface ThemeColors {
 }
 
 export const LIGHT_COLORS: ThemeColors = {
-  canvas: '#F8FAFC',
-  surface: '#FFFFFF',
-  elevated: '#FFFFFF',
-  border: '#E2E8F0',
-  textPrimary: '#0F172A',
-  textSecondary: '#475569',
-  textMuted: '#64748B',
-  primary: '#0066FF',
-  accentGreen: '#16A34A',
-  accentOrange: '#F97316',
-  pillPrimaryBg: '#0F172A',
+  canvas: DESIGN_TOKENS.canvas,
+  surface: DESIGN_TOKENS.surface,
+  elevated: DESIGN_TOKENS.surface,
+  border: DESIGN_TOKENS.border,
+  textPrimary: DESIGN_TOKENS.textPrimary,
+  textSecondary: DESIGN_TOKENS.textSecondary,
+  textMuted: DESIGN_TOKENS.textMuted,
+  primary: DESIGN_TOKENS.primary,
+  accentGreen: DESIGN_TOKENS.statusActiveDot,
+  accentOrange: DESIGN_TOKENS.statusPendingDot,
+  pillPrimaryBg: DESIGN_TOKENS.primary,
   pillPrimaryText: '#FFFFFF',
-  pillOutlineBg: '#FFFFFF',
-  pillOutlineBorder: '#CBD5E1'
+  pillOutlineBg: DESIGN_TOKENS.surface,
+  pillOutlineBorder: DESIGN_TOKENS.border
 };
 
 export const DARK_COLORS: ThemeColors = {
   canvas: '#000000',
-  surface: '#121214',
-  elevated: '#1C1C1F',
+  surface: '#161618',
+  elevated: '#1E1E22',
   border: '#27272A',
   textPrimary: '#F8FAFC',
   textSecondary: '#A1A1AA',
   textMuted: '#71717A',
-  primary: '#0066FF',
+  primary: '#2563EB',
   accentGreen: '#22C55E',
   accentOrange: '#F97316',
   pillPrimaryBg: '#FFFFFF',
   pillPrimaryText: '#0F172A',
-  pillOutlineBg: '#121214',
+  pillOutlineBg: '#161618',
   pillOutlineBorder: '#27272A'
 };

@@ -1,6 +1,8 @@
 import React from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
-import { COLORS } from '../../config/theme';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { useResponsiveScale } from '../../theme/responsive';
+import { FONT_FAMILY } from '../../theme/typography';
+import { useAppTheme } from '../../theme/useAppTheme';
 
 export interface LoaderProps {
   label?: string;
@@ -8,18 +10,45 @@ export interface LoaderProps {
 }
 
 export function Loader({ label, fullScreen = false }: LoaderProps): React.JSX.Element {
+  const { colors } = useAppTheme();
+  const { rf } = useResponsiveScale();
+
   return (
     <View
-      className={
-        fullScreen
-          ? 'flex-1 items-center justify-center bg-canvas px-6'
-          : 'items-center justify-center py-8'
-      }
+      style={[
+        fullScreen ? styles.full : styles.inline,
+        fullScreen ? { backgroundColor: colors.canvas } : undefined
+      ]}
     >
-      <ActivityIndicator size="large" color={COLORS.primary} />
+      <ActivityIndicator size="large" color="#0052CC" />
       {label ? (
-        <Text className="mt-3 font-sans-medium text-sm text-secondary">{label}</Text>
+        <Text
+          style={[
+            styles.label,
+            { fontSize: rf(14), color: colors.textSecondary }
+          ]}
+        >
+          {label}
+        </Text>
       ) : null}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  full: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24
+  },
+  inline: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 32
+  },
+  label: {
+    marginTop: 12,
+    fontFamily: FONT_FAMILY.medium
+  }
+});

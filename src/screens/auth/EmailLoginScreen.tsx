@@ -13,7 +13,7 @@ import {
   TouchableOpacity,
   View
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { z } from 'zod';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
@@ -23,6 +23,7 @@ import { authService } from '../../services/authService';
 import { useAuthStore } from '../../store/authStore';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
+import { rf } from '../../theme/responsive';
 import { useAppTheme } from '../../theme/useAppTheme';
 import {
   buildAvatarInitials,
@@ -182,7 +183,7 @@ export function EmailLoginScreen({ navigation }: Props): React.JSX.Element {
       : '#CBD5E1';
 
   return (
-    <View style={[styles.screen, { backgroundColor: bg }]}>
+    <SafeAreaView edges={['left', 'right']} style={[styles.screen, { backgroundColor: bg }]}>
       {!isDark ? (
         <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} pointerEvents="none">
           <Defs>
@@ -196,7 +197,7 @@ export function EmailLoginScreen({ navigation }: Props): React.JSX.Element {
         </Svg>
       ) : null}
 
-      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+      <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 8) + 4 }]}>
         <TouchableOpacity
           activeOpacity={0.8}
           onPress={() => {
@@ -360,7 +361,7 @@ export function EmailLoginScreen({ navigation }: Props): React.JSX.Element {
           </Text>
         </View>
       ) : null}
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -403,7 +404,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#2563EB'
   },
   stepText: {
-    fontSize: 12,
+    fontSize: rf(12.5),
     fontWeight: '700'
   },
   flexBody: {
@@ -447,13 +448,13 @@ const styles = StyleSheet.create({
     borderColor: '#FFFFFF'
   },
   title: {
-    fontSize: 24,
+    fontSize: rf(24),
     fontWeight: '700',
     textAlign: 'center'
   },
   subtitle: {
-    fontSize: 13.5,
-    lineHeight: 20,
+    fontSize: rf(14),
+    lineHeight: rf(21),
     textAlign: 'center',
     marginTop: 8
   },
@@ -462,7 +463,7 @@ const styles = StyleSheet.create({
     marginTop: 28
   },
   label: {
-    fontSize: 13,
+    fontSize: rf(13.5),
     fontWeight: '600',
     marginBottom: 8
   },
@@ -478,7 +479,7 @@ const styles = StyleSheet.create({
   },
   inputField: {
     flex: 1,
-    fontSize: 14.5,
+    fontSize: rf(15),
     paddingVertical: 0
   },
   helperRow: {
@@ -489,11 +490,11 @@ const styles = StyleSheet.create({
     paddingLeft: 4
   },
   helperText: {
-    fontSize: 12,
+    fontSize: rf(12.5),
     fontWeight: '500'
   },
   errorText: {
-    fontSize: 12,
+    fontSize: rf(12.5),
     color: '#DC2626',
     marginTop: 8,
     paddingLeft: 4
@@ -511,7 +512,7 @@ const styles = StyleSheet.create({
   },
   ctaButtonText: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: rf(15.5),
     fontWeight: '700'
   },
   bottomFooter: {
@@ -520,11 +521,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20
   },
   googleLink: {
-    fontSize: 13.5,
+    fontSize: rf(14),
     fontWeight: '700',
     color: '#0052CC'
   },
   securedText: {
-    fontSize: 11.5
+    fontSize: rf(12)
   }
 });

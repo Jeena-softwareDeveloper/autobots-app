@@ -1,5 +1,7 @@
 import React from 'react';
-import { Pressable, View, type ViewProps } from 'react-native';
+import { StyleSheet, TouchableOpacity, View, type ViewProps } from 'react-native';
+import { lightTap } from '../../native/haptics';
+import { useAppTheme } from '../../theme/useAppTheme';
 
 export interface CardProps extends ViewProps {
   children: React.ReactNode;
@@ -13,28 +15,51 @@ export function Card({
   onPress,
   padded = true,
   className = '',
+  style,
   ...rest
 }: CardProps): React.JSX.Element {
-  const paddingClass = padded ? 'p-4' : '';
-  const baseClass = `rounded-xl border border-border bg-surface ${paddingClass} ${className}`;
+  const { colors, isDark } = useAppTheme();
+  const cardStyle = [
+    styles.cardBase,
+    padded ? styles.cardPadded : undefined,
+    {
+      backgroundColor: colors.surface,
+      borderColor: isDark ? '#27272A' : '#E2E8F0'
+    },
+    style
+  ];
 
   if (onPress) {
     return (
-      <Pressable
-        onPress={onPress}
-        android_ripple={{ color: 'rgba(0, 0, 0, 0.06)' }}
-        style={({ pressed }) => (pressed ? { opacity: 0.72 } : undefined)}
-        className={baseClass}
+      <TouchableOpacity
+        activeOpacity={0.76}
+        onPress={() => {
+          lightTap();
+          onPress();
+        }}
+        style={cardStyle}
+        className={className}
         accessibilityRole="button"
       >
         {children}
-      </Pressable>
+      </TouchableOpacity>
     );
   }
 
   return (
-    <View className={baseClass} {...rest}>
+    <View style={cardStyle} className={className} {...rest}>
       {children}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  cardBase: {
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden'
+  },
+  cardPadded: {
+    padding: 16
+  }
+});

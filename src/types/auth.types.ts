@@ -1,3 +1,5 @@
+import type { ThemeMode } from '../theme/themePalette';
+
 export type PlatformRole = 'USER' | 'SUPER_ADMIN';
 
 export type PreferredLanguage = 'ta' | 'en' | 'hi' | 'te' | 'kn' | 'ml';
@@ -10,6 +12,7 @@ export interface Profile {
   emailVerified: boolean;
   avatarUrl: string | null;
   preferredLanguage: PreferredLanguage;
+  preferredTheme?: ThemeMode;
   platformRole: PlatformRole;
   isActive: boolean;
   createdAt: string;
@@ -55,4 +58,5 @@ export interface UpdateProfilePayload {
   email?: string | null;
   avatarUrl?: string | null;
   preferredLanguage?: PreferredLanguage;
+  preferredTheme?: ThemeMode;
 }

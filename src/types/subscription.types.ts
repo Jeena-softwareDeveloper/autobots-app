@@ -4,13 +4,29 @@ export type SubscriptionPaymentProvider = 'DIRECT_UPI';
 
 export type SubscriptionOrderStatus = 'CREATED' | 'PAID' | 'FAILED' | 'EXPIRED';
 
+export type BillingCycle = 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
+
+export interface PlanQuotas {
+  leads: number;
+  aiReplies: number;
+  invoices: number;
+  reminders: number;
+}
+
 export interface SubscriptionPlan {
   id: string;
   code: string;
   name: string;
   description: string | null;
+  billingCycle?: BillingCycle;
+  durationDays?: number;
+  priceInr?: number;
+  priceUsd?: number | null;
   pricePaise: string;
   billingCycleDays: number;
+  badgeText?: string | null;
+  features?: string[];
+  quotasJson?: Partial<PlanQuotas>;
   monthlyLeadScrapeLimit: number;
   monthlyAiReplyLimit: number;
   monthlyVoiceBillLimit: number;

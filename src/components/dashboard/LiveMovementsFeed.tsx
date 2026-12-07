@@ -1,240 +1,203 @@
 import { ArrowRight, Bell, MessageSquare } from 'lucide-react-native';
-import React, { useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import React from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { lightTap } from '../../native/haptics';
-import type { Conversation } from '../../types/inbox.types';
-import type { Lead } from '../../types/lead.types';
-import type { RecoveryDueItem } from '../../types/recovery.types';
-import { formatPaiseToInr } from '../../utils/currency';
+import { useResponsiveScale } from '../../theme/responsive';
+import { FONT_FAMILY } from '../../theme/typography';
+import { useAppTheme } from '../../theme/useAppTheme';
+import type {
+  ActivityMovementFilter,
+  ActivityMovementItem,
+  ActivityMovementTarget
+} from '../../types/activities.types';
 import { formatTimeAgoOrClock } from '../../utils/date';
 
-export type MovementFilter = 'all' | 'leads' | 'dues';
-
-export type MovementItemTarget =
-  | { kind: 'lead'; leadId: string }
-  | {
-      kind: 'chat';
-      conversationId: string;
-      contactName: string;
-      contactPhone: string;
-      leadStatus: Lead['status'];
-    }
-  | { kind: 'invoice'; invoiceId: string };
-
 export interface LiveMovementsFeedProps {
-  leads: Lead[];
-  conversations: Conversation[];
-  dues: RecoveryDueItem[];
-  onPressMovement: (target: MovementItemTarget) => void;
+  movements: ActivityMovementItem[];
+  filter: ActivityMovementFilter;
+  onChangeFilter: (next: ActivityMovementFilter) => void;
+  onPressMovement: (target: ActivityMovementTarget) => void;
 }
 
-interface MovementEntry {
-  id: string;
-  category: 'leads' | 'dues';
-  kind: 'qualifier' | 'closer' | 'dues';
-  title: string;
-  description: string;
-  timestampIso: string;
-  timestampMs: number;
-  target: MovementItemTarget;
-}
-
-const FILTERS: Array<{ key: MovementFilter; label: string }> = [
+const FILTERS: Array<{ key: ActivityMovementFilter; label: string }> = [
   { key: 'all', label: 'All' },
   { key: 'leads', label: 'Leads' },
   { key: 'dues', label: 'Dues' }
 ];
 
 export function LiveMovementsFeed({
-  leads,
-  conversations,
-  dues,
+  movements,
+  filter,
+  onChangeFilter,
   onPressMovement
 }: LiveMovementsFeedProps): React.JSX.Element {
-  const [filter, setFilter] = useState<MovementFilter>('all');
-
-  const movements = useMemo(() => {
-    const entries: MovementEntry[] = [];
-
-    for (const lead of leads.slice(0, 6)) {
-      const ts = lead.lastContactedAt ?? lead.updatedAt ?? lead.createdAt;
-      const ms = Date.parse(ts);
-      const locationPart = [lead.companyName, lead.city].filter(Boolean).join(' · ');
-      const desc = lead.aiSummary
-        ? `${lead.contactName}: ${lead.aiSummary}`
-        : `${lead.contactName}${locationPart ? ` (${locationPart})` : ''} entered via ${lead.source.label}`;
-
-      entries.push({
-        id: `lead-${lead.id}`,
-        category: 'leads',
-        kind: 'qualifier',
-        title: 'Qualifier → Closer Bot',
-        description: desc,
-        timestampIso: ts,
-        timestampMs: Number.isNaN(ms) ? 0 : ms,
-        target: { kind: 'lead', leadId: lead.id }
-      });
-    }
-
-    for (const conv of conversations.slice(0, 6)) {
-      const ts = conv.lastMessageAt ?? conv.updatedAt;
-      const ms = Date.parse(ts);
-      const preview = conv.lastMessagePreview
-        ? `${conv.lead.contactName}: ${conv.lastMessagePreview}`
-        : `${conv.lead.contactName} conversation active on WhatsApp`;
-
-      entries.push({
-        id: `chat-${conv.id}`,
-        category: 'leads',
-        kind: 'closer',
-        title: 'Closer Bot · WhatsApp',
-        description: preview,
-        timestampIso: ts,
-        timestampMs: Number.isNaN(ms) ? 0 : ms,
-        target: {
-          kind: 'chat',
-          conversationId: conv.id,
-          contactName: conv.lead.contactName,
-          contactPhone: conv.lead.contactPhone,
-          leadStatus: conv.lead.status
-        }
-      });
-    }
-
-    for (const due of dues.slice(0, 6)) {
-      const latestLink = due.paymentLinks[0];
-      const ts = latestLink?.createdAt ?? due.createdAt;
-      const ms = Date.parse(ts);
-      const amount = formatPaiseToInr(due.totalPaise);
-      const desc = latestLink
-        ? `${due.lead.contactName} · ${due.invoiceNumber} (${amount}) link ${latestLink.status.toLowerCase()}`
-        : `${due.lead.contactName} · ${due.invoiceNumber} (${amount}) pending recovery`;
-
-      entries.push({
-        id: `due-${due.id}`,
-        category: 'dues',
-        kind: 'dues',
-        title: 'Dues Bot · Reminder',
-        description: desc,
-        timestampIso: ts,
-        timestampMs: Number.isNaN(ms) ? 0 : ms,
-        target: { kind: 'invoice', invoiceId: due.id }
-      });
-    }
-
-    entries.sort((a, b) => b.timestampMs - a.timestampMs);
-
-    if (filter === 'all') {
-      return entries.slice(0, 8);
-    }
-    return entries.filter((entry) => entry.category === filter).slice(0, 8);
-  }, [conversations, dues, filter, leads]);
+  const { colors, isDark } = useAppTheme();
+  const { rf } = useResponsiveScale();
 
   return (
     <View>
-      <View className="mb-2.5 flex-row items-center justify-between px-0.5">
+      <View style={styles.headerRow}>
         <Text
-          style={{ fontSize: 16, fontWeight: '600', letterSpacing: -0.2 }}
-          className="text-[#0F172A]"
+          style={[
+            styles.headerTitle,
+            { fontSize: rf(16), color: colors.textPrimary }
+          ]}
         >
           Live Movements
         </Text>
 
-        <View className="flex-row items-center gap-1.5">
+        <View style={styles.filterGroup}>
           {FILTERS.map((opt) => {
             const active = filter === opt.key;
             return (
-              <Pressable
+              <TouchableOpacity
                 key={opt.key}
+                activeOpacity={0.82}
                 onPress={() => {
                   lightTap();
-                  setFilter(opt.key);
+                  onChangeFilter(opt.key);
                 }}
-                android_ripple={{ color: 'rgba(37, 99, 235, 0.12)' }}
-                style={({ pressed }) => (pressed ? { opacity: 0.78 } : undefined)}
-                className={`min-h-[30px] justify-center rounded-full px-3 ${
-                  active
-                    ? 'bg-[#2563EB]'
-                    : 'border border-[#E2E8F0] bg-white'
-                }`}
+                style={[
+                  styles.filterPill,
+                  {
+                    backgroundColor: active
+                      ? '#0052CC'
+                      : isDark
+                        ? colors.elevated
+                        : '#F1F5F9',
+                    borderColor: active ? '#0052CC' : colors.border
+                  }
+                ]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
               >
                 <Text
-                  style={{ fontSize: 12, fontWeight: '600' }}
-                  className={active ? 'text-white' : 'text-[#475569]'}
+                  style={[
+                    styles.filterPillText,
+                    {
+                      fontSize: rf(12),
+                      color: active
+                        ? '#FFFFFF'
+                        : isDark
+                          ? colors.textSecondary
+                          : '#475569'
+                    }
+                  ]}
                 >
                   {opt.label}
                 </Text>
-              </Pressable>
+              </TouchableOpacity>
             );
           })}
         </View>
       </View>
 
       {movements.length === 0 ? (
-        <View className="rounded-2xl border border-[#E2E8F0] bg-white p-4">
-          <Text style={{ fontSize: 13 }} className="text-center text-[#64748B]">
+        <View
+          style={[
+            styles.emptyCard,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border
+            }
+          ]}
+        >
+          <Text
+            style={[
+              styles.emptyText,
+              { fontSize: rf(13.5), color: colors.textMuted }
+            ]}
+          >
             No live bot activity recorded in this category yet.
           </Text>
         </View>
       ) : (
-        <View className="gap-2.5">
+        <View style={styles.listContainer}>
           {movements.map((item) => {
             const relTime = formatTimeAgoOrClock(item.timestampIso);
             const isJustNow = relTime === 'Just now';
 
             const badgeBg =
               item.kind === 'qualifier'
-                ? 'bg-[#ECFDF5]'
+                ? isDark
+                  ? '#052E16'
+                  : '#ECFDF5'
                 : item.kind === 'closer'
-                  ? 'bg-[#EFF6FF]'
-                  : 'bg-[#FFF7ED]';
+                  ? isDark
+                    ? '#1E3A8A'
+                    : '#EFF6FF'
+                  : isDark
+                    ? '#431407'
+                    : '#FFF7ED';
 
             const badgeIcon =
               item.kind === 'qualifier' ? (
-                <ArrowRight size={17} strokeWidth={2} color="#16A34A" />
+                <ArrowRight
+                  size={17}
+                  strokeWidth={2.1}
+                  color={isDark ? '#4ADE80' : '#16A34A'}
+                />
               ) : item.kind === 'closer' ? (
-                <MessageSquare size={17} strokeWidth={2} color="#2563EB" />
+                <MessageSquare
+                  size={17}
+                  strokeWidth={2.1}
+                  color={isDark ? '#93C5FD' : '#2563EB'}
+                />
               ) : (
-                <Bell size={17} strokeWidth={2} color="#D97706" />
+                <Bell
+                  size={17}
+                  strokeWidth={2.1}
+                  color={isDark ? '#FB923C' : '#EA580C'}
+                />
               );
 
             return (
-              <Pressable
+              <TouchableOpacity
                 key={item.id}
+                activeOpacity={0.82}
                 onPress={() => {
                   lightTap();
                   onPressMovement(item.target);
                 }}
-                android_ripple={{ color: 'rgba(0, 0, 0, 0.05)' }}
-                style={({ pressed }) => (pressed ? { opacity: 0.78 } : undefined)}
-                className="flex-row items-start rounded-2xl border border-[#E2E8F0] bg-white p-3.5"
+                style={[
+                  styles.itemCard,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border
+                  }
+                ]}
                 accessibilityRole="button"
               >
-                <View
-                  style={{ width: 36, height: 36 }}
-                  className={`mr-3 items-center justify-center rounded-full ${badgeBg}`}
-                >
+                <View style={[styles.iconCircle, { backgroundColor: badgeBg }]}>
                   {badgeIcon}
                 </View>
 
-                <View className="flex-1">
-                  <View className="flex-row items-center justify-between gap-2">
+                <View style={styles.itemBody}>
+                  <View style={styles.itemTopRow}>
                     <Text
                       numberOfLines={1}
-                      style={{ fontSize: 14, fontWeight: '600' }}
-                      className="flex-1 text-[#0F172A]"
+                      style={[
+                        styles.itemTitle,
+                        { fontSize: rf(14), color: colors.textPrimary }
+                      ]}
                     >
                       {item.title}
                     </Text>
                     <Text
-                      style={{
-                        fontSize: 11.5,
-                        fontWeight: isJustNow ? '600' : '400',
-                        fontVariant: ['tabular-nums']
-                      }}
-                      className={isJustNow ? 'text-[#16A34A]' : 'text-[#64748B]'}
+                      style={[
+                        styles.itemTime,
+                        {
+                          fontSize: rf(12),
+                          fontFamily: isJustNow
+                            ? FONT_FAMILY.semibold
+                            : FONT_FAMILY.medium,
+                          color: isJustNow
+                            ? isDark
+                              ? '#4ADE80'
+                              : '#16A34A'
+                            : colors.textMuted
+                        }
+                      ]}
                     >
                       {relTime}
                     </Text>
@@ -242,13 +205,19 @@ export function LiveMovementsFeed({
 
                   <Text
                     numberOfLines={2}
-                    style={{ fontSize: 12.5, lineHeight: 18 }}
-                    className="mt-1 text-[#475569]"
+                    style={[
+                      styles.itemDescription,
+                      {
+                        fontSize: rf(13),
+                        lineHeight: rf(18.5),
+                        color: colors.textSecondary
+                      }
+                    ]}
                   >
                     {item.description}
                   </Text>
                 </View>
-              </Pressable>
+              </TouchableOpacity>
             );
           })}
         </View>
@@ -256,3 +225,80 @@ export function LiveMovementsFeed({
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+    paddingHorizontal: 2
+  },
+  headerTitle: {
+    fontFamily: FONT_FAMILY.bold,
+    letterSpacing: -0.2
+  },
+  filterGroup: {
+    flexDirection: 'row',
+    gap: 6
+  },
+  filterPill: {
+    justifyContent: 'center',
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 5
+  },
+  filterPillText: {
+    fontFamily: FONT_FAMILY.semibold
+  },
+  emptyCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 18
+  },
+  emptyText: {
+    textAlign: 'center',
+    fontFamily: FONT_FAMILY.medium
+  },
+  listContainer: {
+    gap: 10
+  },
+  itemCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14
+  },
+  iconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+    flexShrink: 0
+  },
+  itemBody: {
+    flex: 1
+  },
+  itemTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8
+  },
+  itemTitle: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.semibold
+  },
+  itemTime: {
+    flexShrink: 0,
+    fontVariant: ['tabular-nums']
+  },
+  itemDescription: {
+    marginTop: 4,
+    fontFamily: FONT_FAMILY.regular
+  }
+});

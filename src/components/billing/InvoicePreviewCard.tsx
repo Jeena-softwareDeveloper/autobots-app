@@ -182,7 +182,7 @@ export function InvoicePreviewCard({
           />
         ) : (
           <Button
-            label="Approve & Send on WhatsApp"
+            label="Looks right? Send"
             variant="primary"
             size="lg"
             fullWidth

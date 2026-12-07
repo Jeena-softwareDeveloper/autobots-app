@@ -75,12 +75,19 @@ async function performSingleFlightRefresh(): Promise<string | null> {
 function normalizeAxiosError(error: AxiosError<ApiErrorResponse>): ApiClientError {
   const statusCode = error.response?.status ?? 0;
   const serverError = error.response?.data?.error;
-  const code = serverError?.code ?? (statusCode === 0 ? 'NETWORK_ERROR' : 'HTTP_ERROR');
+  const isTimeout =
+    statusCode === 0 &&
+    (error.code === 'ECONNABORTED' || /timeout/i.test(error.message));
+  const code =
+    serverError?.code ??
+    (isTimeout ? 'TIMEOUT_ERROR' : statusCode === 0 ? 'NETWORK_ERROR' : 'HTTP_ERROR');
   const message =
     serverError?.message ??
-    (statusCode === 0
-      ? 'Unable to connect to server. Please check your internet connection.'
-      : error.message);
+    (isTimeout
+      ? 'Server took too long to respond. Please try again.'
+      : statusCode === 0
+        ? 'Unable to connect to server. Please check your internet connection.'
+        : error.message);
 
   return new ApiClientError(statusCode, code, message, serverError?.details);
 }

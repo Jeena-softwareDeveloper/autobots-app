@@ -1,14 +1,29 @@
 import './global.css';
+import {
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+  useFonts
+} from '@expo-google-fonts/inter';
 import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StatusBar } from 'expo-status-bar';
-import React, { useMemo } from 'react';
+import { colorScheme } from 'nativewind';
+import React, { useEffect, useMemo } from 'react';
+import { AppState, Dimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import {
+  initialWindowMetrics,
+  SafeAreaProvider
+} from 'react-native-safe-area-context';
 import { ToastBanner } from './src/components/ui/ToastBanner';
 import { appLinking } from './src/navigation/linking';
 import { RootNavigator } from './src/navigation/RootNavigator';
+import { syncResponsiveRem } from './src/theme/responsive';
 import { useAppTheme } from './src/theme/useAppTheme';
+
+syncResponsiveRem();
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -20,7 +35,27 @@ const queryClient = new QueryClient({
 });
 
 function ThemedRoot(): React.JSX.Element {
-  const { isDark, colors } = useAppTheme();
+  const { mode, isDark, colors } = useAppTheme();
+
+  useEffect(() => {
+    colorScheme.set(mode);
+  }, [mode]);
+
+  useEffect(() => {
+    syncResponsiveRem();
+    const dimSub = Dimensions.addEventListener('change', () => {
+      syncResponsiveRem();
+    });
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        syncResponsiveRem();
+      }
+    });
+    return () => {
+      dimSub.remove();
+      appSub.remove();
+    };
+  }, []);
 
   const navigationTheme = useMemo(
     () => ({
@@ -39,17 +74,30 @@ function ThemedRoot(): React.JSX.Element {
   );
 
   return (
-    <NavigationContainer theme={navigationTheme} linking={appLinking}>
-      <StatusBar style={isDark ? 'light' : 'dark'} />
-      <RootNavigator />
-    </NavigationContainer>
+    <View style={{ flex: 1, backgroundColor: colors.canvas }}>
+      <NavigationContainer theme={navigationTheme} linking={appLinking}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <RootNavigator />
+      </NavigationContainer>
+    </View>
   );
 }
 
-export default function App(): React.JSX.Element {
+export default function App(): React.JSX.Element | null {
+  const [fontsLoaded, fontError] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold
+  });
+
+  if (!fontsLoaded && !fontError) {
+    return null;
+  }
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaProvider>
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <QueryClientProvider client={queryClient}>
           <ThemedRoot />
           <ToastBanner />

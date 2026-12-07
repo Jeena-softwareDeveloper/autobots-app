@@ -1,15 +1,20 @@
 import React from 'react';
 import {
   ActivityIndicator,
-  Pressable,
+  StyleSheet,
   Text,
+  TouchableOpacity,
   View,
-  type PressableProps
+  type StyleProp,
+  type TouchableOpacityProps,
+  type ViewStyle
 } from 'react-native';
-import { COLORS } from '../../config/theme';
 import { lightTap } from '../../native/haptics';
+import { useResponsiveScale } from '../../theme/responsive';
+import { FONT_FAMILY } from '../../theme/typography';
+import { useAppTheme } from '../../theme/useAppTheme';
 
-export interface ButtonProps extends Omit<PressableProps, 'children'> {
+export interface ButtonProps extends Omit<TouchableOpacityProps, 'children' | 'style'> {
   label: string;
   variant?: 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost';
   size?: 'md' | 'lg';
@@ -17,23 +22,8 @@ export interface ButtonProps extends Omit<PressableProps, 'children'> {
   leftIcon?: React.ReactNode;
   fullWidth?: boolean;
   className?: string;
+  style?: StyleProp<ViewStyle>;
 }
-
-const CONTAINER_VARIANTS: Record<NonNullable<ButtonProps['variant']>, string> = {
-  primary: 'bg-primary border border-primary',
-  secondary: 'bg-primary-soft border border-primary/20',
-  outline: 'bg-surface border border-border',
-  danger: 'bg-danger border border-danger',
-  ghost: 'bg-transparent border border-transparent'
-};
-
-const TEXT_VARIANTS: Record<NonNullable<ButtonProps['variant']>, string> = {
-  primary: 'text-white',
-  secondary: 'text-primary',
-  outline: 'text-ink',
-  danger: 'text-white',
-  ghost: 'text-primary'
-};
 
 export function Button({
   label,
@@ -45,41 +35,105 @@ export function Button({
   fullWidth = false,
   onPress,
   className = '',
+  style,
   ...rest
 }: ButtonProps): React.JSX.Element {
+  const { colors, isDark } = useAppTheme();
+  const { rf } = useResponsiveScale();
   const isDisabled = disabled || loading;
-  const heightClass = size === 'lg' ? 'min-h-[50px] px-5' : 'min-h-[48px] px-4';
-  const widthClass = fullWidth ? 'w-full' : '';
-  const opacityClass = isDisabled ? 'opacity-50' : '';
 
-  const spinnerColor =
-    variant === 'primary' || variant === 'danger' ? '#FFFFFF' : COLORS.primary;
+  const variantStyle: ViewStyle =
+    variant === 'primary'
+      ? { backgroundColor: '#2563EB', borderColor: '#2563EB' }
+      : variant === 'secondary'
+        ? {
+            backgroundColor: isDark ? '#1E293B' : '#EFF6FF',
+            borderColor: isDark ? '#334155' : '#DBEAFE'
+          }
+        : variant === 'danger'
+          ? {
+              backgroundColor: isDark ? '#2D1215' : '#FEF2F2',
+              borderColor: isDark ? '#7F1D1D' : '#FECACA'
+            }
+          : variant === 'ghost'
+            ? { backgroundColor: 'transparent', borderColor: 'transparent' }
+            : {
+                backgroundColor: colors.surface,
+                borderColor: isDark ? '#27272A' : '#E2E8F0'
+              };
+
+  const textColor =
+    variant === 'primary'
+      ? '#FFFFFF'
+      : variant === 'secondary' || variant === 'ghost'
+        ? isDark
+          ? '#93C5FD'
+          : '#0052CC'
+        : variant === 'danger'
+          ? isDark
+            ? '#F87171'
+            : '#DC2626'
+          : colors.textPrimary;
 
   return (
-    <Pressable
+    <TouchableOpacity
+      activeOpacity={0.8}
       disabled={isDisabled}
-      android_ripple={{ color: 'rgba(0, 0, 0, 0.06)' }}
-      style={({ pressed }) => (!isDisabled && pressed ? { opacity: 0.72 } : undefined)}
+      style={[
+        styles.base,
+        size === 'lg' ? styles.sizeLg : styles.sizeMd,
+        fullWidth ? styles.fullWidth : undefined,
+        variantStyle,
+        isDisabled ? styles.disabled : undefined,
+        style
+      ]}
       onPress={(event) => {
         lightTap();
         onPress?.(event);
       }}
-      className={`flex-row items-center justify-center rounded-xl ${heightClass} ${widthClass} ${CONTAINER_VARIANTS[variant]} ${opacityClass} ${className}`}
+      className={className}
       accessibilityRole="button"
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       {...rest}
     >
       {loading ? (
-        <ActivityIndicator size="small" color={spinnerColor} className="mr-2" />
+        <ActivityIndicator size="small" color={textColor} style={styles.iconGap} />
       ) : leftIcon ? (
-        <View className="mr-2">{leftIcon}</View>
+        <View style={styles.iconGap}>{leftIcon}</View>
       ) : null}
-      <Text
-        style={{ fontWeight: '600' }}
-        className={`text-sm ${TEXT_VARIANTS[variant]}`}
-      >
+      <Text style={[styles.label, { fontSize: rf(14.5), color: textColor }]}>
         {label}
       </Text>
-    </Pressable>
+    </TouchableOpacity>
   );
 }
+
+const styles = StyleSheet.create({
+  base: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 999,
+    borderWidth: 1
+  },
+  sizeMd: {
+    minHeight: 46,
+    paddingHorizontal: 18
+  },
+  sizeLg: {
+    minHeight: 50,
+    paddingHorizontal: 22
+  },
+  fullWidth: {
+    width: '100%'
+  },
+  disabled: {
+    opacity: 0.52
+  },
+  iconGap: {
+    marginRight: 8
+  },
+  label: {
+    fontFamily: FONT_FAMILY.semibold
+  }
+});

@@ -8,7 +8,7 @@
       "developmentClient": true,
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "http://10.124.189.136:4000/api/v1",
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.jeenora.com/api/v1",
         "EXPO_PUBLIC_APP_SCHEME": "jeenora",
         "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "119469943533-qhp5ubtte935q8k1ib2qsl45as034va7.apps.googleusercontent.com"
       }
@@ -19,7 +19,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "http://10.124.189.136:4000/api/v1",
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.jeenora.com/api/v1",
         "EXPO_PUBLIC_APP_SCHEME": "jeenora",
         "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "119469943533-qhp5ubtte935q8k1ib2qsl45as034va7.apps.googleusercontent.com"
       }
@@ -27,6 +27,7 @@
     "production": {
       "autoIncrement": true,
       "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.jeenora.com/api/v1",
         "EXPO_PUBLIC_APP_SCHEME": "jeenora",
         "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "119469943533-qhp5ubtte935q8k1ib2qsl45as034va7.apps.googleusercontent.com"
       }

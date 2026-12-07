@@ -40,12 +40,22 @@ export function LeadDiscoveryScreen({ navigation }: Props): React.JSX.Element {
 
   const discoverMutation = useMutation({
     mutationFn: leadService.discoverLeads,
-    onSuccess: () => {
+    onSuccess: (res) => {
       successPulse();
       void queryClient.invalidateQueries({ queryKey: ['leads', activeTenantId] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-summary', activeTenantId] });
+      void queryClient.invalidateQueries({ queryKey: ['activities-live', activeTenantId] });
+      const msg =
+        res.outreachQueuedCount > 0
+          ? `Saved ${res.savedCount} lead(s) · Jeenu queued WhatsApp outreach for ${res.outreachQueuedCount}`
+          : res.savedCount > 0
+            ? `Saved ${res.savedCount} new lead(s) from Google Maps`
+            : res.discoveredCount > 0
+              ? `Found ${res.discoveredCount} leads (all already saved)`
+              : 'No new phone-verified leads found for this search';
       showToast({
-        type: 'success',
-        message: 'Lead discovery started! New leads will appear shortly.'
+        type: res.savedCount > 0 ? 'success' : 'info',
+        message: msg
       });
       navigation.goBack();
     },

@@ -6,7 +6,10 @@ import type {
   DashboardSummary,
   OAuthConnectionSummary,
   OAuthProvider,
+  OnboardingDraftState,
   PolishBusinessDetailsPayload,
+  SaveOnboardingDraftPayload,
+  SaveOnboardingDraftResponse,
   TenantSummary,
   TenantOnboardingPayload,
   TenantOnboardingResult,
@@ -117,12 +120,30 @@ export const tenantService = {
     return response.data.data;
   },
 
+  async getOnboardingDraft(): Promise<OnboardingDraftState> {
+    const response = await apiClient.get<ApiSuccessResponse<OnboardingDraftState>>(
+      '/tenant/onboarding-draft'
+    );
+    return response.data.data;
+  },
+
+  async saveOnboardingDraft(
+    payload: SaveOnboardingDraftPayload
+  ): Promise<SaveOnboardingDraftResponse> {
+    const response = await apiClient.patch<ApiSuccessResponse<SaveOnboardingDraftResponse>>(
+      '/tenant/onboarding-draft',
+      payload
+    );
+    return response.data.data;
+  },
+
   async completeOnboarding(
     payload: TenantOnboardingPayload
   ): Promise<TenantOnboardingResult> {
     const response = await apiClient.post<ApiSuccessResponse<TenantOnboardingResult>>(
       '/tenant/onboarding',
-      payload
+      payload,
+      { timeout: 45000 }
     );
     return response.data.data;
   },
@@ -149,6 +170,18 @@ export const tenantService = {
       '/tenant/polish-business-details',
       payload
     );
+    return response.data.data;
+  },
+
+  async updateMetaCampaignStatus(
+    campaignId: string,
+    status: 'ACTIVE' | 'PAUSED'
+  ): Promise<{ campaignId: string; status: 'ACTIVE' | 'PAUSED' }> {
+    const response = await apiClient.post<
+      ApiSuccessResponse<{ campaignId: string; status: 'ACTIVE' | 'PAUSED' }>
+    >(`/tenants/meta-ads/campaigns/${encodeURIComponent(campaignId)}/status`, {
+      status
+    });
     return response.data.data;
   }
 };

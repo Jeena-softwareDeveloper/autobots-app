@@ -1,6 +1,8 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { BOT_BRAND } from '../../config/brand';
+import { useResponsiveScale } from '../../theme/responsive';
+import { useAppTheme } from '../../theme/useAppTheme';
 import type { DashboardSummary } from '../../types/tenant.types';
 import { formatPaiseToInr } from '../../utils/currency';
 import { Card } from './Card';
@@ -19,6 +21,8 @@ export function JeenuStatusBanner({
   isActive = true,
   onPress
 }: JeenuStatusBannerProps): React.JSX.Element {
+  const { colors, isDark } = useAppTheme();
+  const { rf } = useResponsiveScale();
   const firstName = ownerName?.trim().split(/\s+/)[0];
   const greeting = firstName ? `Hello, ${firstName}` : BOT_BRAND.title;
 
@@ -29,7 +33,10 @@ export function JeenuStatusBanner({
   return (
     <Card
       onPress={onPress}
-      className="border-jeenu-primary/25 bg-[#EFFBF4]"
+      style={{
+        backgroundColor: isDark ? '#052E16' : '#EFFBF4',
+        borderColor: isDark ? '#166534' : 'rgba(0, 128, 105, 0.25)'
+      }}
     >
       <View className="flex-row items-center gap-3">
         <JeenuAvatar size="md" isActive={isActive} />
@@ -37,22 +44,42 @@ export function JeenuStatusBanner({
           <View className="flex-row items-center justify-between gap-2">
             <Text
               numberOfLines={1}
-              className="flex-1 font-heading-bold text-base text-ink"
+              style={{ fontSize: rf(16), color: colors.textPrimary }}
+              className="flex-1 font-heading-bold"
             >
               {greeting}
             </Text>
-            <View className="flex-row items-center gap-1.5 rounded-full border border-jeenu-primary/20 bg-surface px-2.5 py-1">
+            <View
+              style={{
+                backgroundColor: colors.surface,
+                borderColor: colors.border
+              }}
+              className="flex-row items-center gap-1.5 rounded-full border px-2.5 py-1"
+            >
               <View
                 className={`h-2 w-2 rounded-full ${
                   isActive ? 'bg-jeenu-live' : 'bg-muted'
                 }`}
               />
-              <Text className="font-sans-semibold text-[11px] text-jeenu-deep">
+              <Text
+                style={{
+                  fontSize: rf(12),
+                  color: isDark ? '#4ADE80' : '#006653'
+                }}
+                className="font-sans-semibold"
+              >
                 {isActive ? `${BOT_BRAND.name} is Active` : `${BOT_BRAND.name} Paused`}
               </Text>
             </View>
           </View>
-          <Text className="mt-1 font-sans text-xs leading-4 text-secondary">
+          <Text
+            style={{
+              fontSize: rf(13),
+              lineHeight: rf(18),
+              color: colors.textSecondary
+            }}
+            className="mt-1 font-sans"
+          >
             {statusLine}
           </Text>
         </View>

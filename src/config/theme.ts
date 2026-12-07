@@ -22,12 +22,12 @@ export const COLORS = {
 } as const;
 
 export const FONTS = {
-  regular: 'System',
-  medium: 'System',
-  semibold: 'System',
-  bold: 'System',
-  headingSemibold: 'System',
-  headingBold: 'System'
+  regular: 'Inter_400Regular',
+  medium: 'Inter_500Medium',
+  semibold: 'Inter_600SemiBold',
+  bold: 'Inter_700Bold',
+  headingSemibold: 'Inter_600SemiBold',
+  headingBold: 'Inter_700Bold'
 } as const;
 
 export const TOUCH_TARGET_MIN = 48;

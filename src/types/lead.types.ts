@@ -4,7 +4,13 @@ export type LeadSourceCode =
   | 'meta_ad'
   | 'maps_search'
   | 'manual'
-  | 'whatsapp_inbound';
+  | 'whatsapp_inbound'
+  | 'DISCOVERY'
+  | 'CALL'
+  | 'MANUAL'
+  | 'CHAT';
+
+export type CaptureLeadSource = 'CALL' | 'MANUAL' | 'CHAT';
 
 export interface Lead {
   id: string;
@@ -40,6 +46,35 @@ export interface DiscoverLeadsPayload {
   category: string;
   city: string;
   limit?: number;
+}
+
+export interface DiscoverLeadsResponse {
+  jobId: string | null;
+  discoveredCount: number;
+  savedCount: number;
+  duplicateCount: number;
+  outreachQueuedCount: number;
+  whatsappConnected: boolean;
+  skillEnabled: boolean;
+  leads: Lead[];
+}
+
+export interface CaptureLeadPayload {
+  phone: string;
+  name?: string;
+  notes?: string;
+  companyName?: string;
+  city?: string;
+  source: CaptureLeadSource;
+}
+
+export interface CaptureLeadResponse {
+  lead: Lead;
+  isNew: boolean;
+  outreachQueued: boolean;
+  outreachDelaySeconds: number | null;
+  whatsappConnected: boolean;
+  skillEnabled: boolean;
 }
 
 export interface CreateLeadPayload {

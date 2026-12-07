@@ -2,44 +2,53 @@ import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import React, { type ComponentRef, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, FileSpreadsheet, Receipt } from 'lucide-react-native';
+import React, { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  StyleSheet,
   Text,
+  TouchableOpacity,
   View
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { EmailVerifyBanner } from '../../components/auth/EmailVerifyBanner';
-import { ChatComposerBar } from '../../components/chat/ChatComposerBar';
-import { JeenuChatHeader } from '../../components/chat/JeenuChatHeader';
-import {
-  QuickMenuTagsBar,
-  type QuickMenuTagKey
-} from '../../components/chat/QuickMenuTagsBar';
+import { ChatComposer, type ComposerQuickAction } from '../../components/chat/ChatComposer';
+import { ChatEmptyState, ChatJWallpaper } from '../../components/chat/ChatEmptyState';
+import { ChatHeader, type ChatHeaderTab } from '../../components/chat/ChatHeader';
+import { AppsScreen } from '../apps/AppsScreen';
 import {
   SkillActionCard,
   type SkillCardData,
   type SkillKey
 } from '../../components/chat/SkillActionCard';
-import { JeenuAvatar } from '../../components/ui/JeenuAvatar';
 import { WorkspaceSwitcherSheet } from '../../components/settings/WorkspaceSwitcherSheet';
+import { JeenuAvatar } from '../../components/ui/JeenuAvatar';
+import { ModalSheet } from '../../components/ui/ModalSheet';
+import { lightTap } from '../../native/haptics';
 import type { RecordedAudioResult } from '../../native/audioRecorder';
 import type {
   AppStackParamList,
   MainTabParamList
 } from '../../navigation/navigationTypes';
+import { activitiesService } from '../../services/activitiesService';
 import { billingService } from '../../services/billingService';
-import { leadService } from '../../services/leadService';
-import { recoveryService } from '../../services/recoveryService';
-import { tenantService } from '../../services/tenantService';
+import { jeenuService } from '../../services/jeenuService';
+import { subscriptionService } from '../../services/subscriptionService';
 import { useAuthStore } from '../../store/authStore';
 import { useSidebarStore } from '../../store/sidebarStore';
 import { useTenantStore } from '../../store/tenantStore';
+import { useUiPreferencesStore } from '../../store/uiPreferencesStore';
+import { useResponsiveScale } from '../../theme/responsive';
+import { DESIGN_TOKENS } from '../../theme/tokens';
+import { FONT_FAMILY } from '../../theme/typography';
+import { useAppTheme } from '../../theme/useAppTheme';
+import type { JeenuUiWidget } from '../../types/jeenu.types';
 import type { Lead } from '../../types/lead.types';
-import { formatPaiseToInr, toBigIntPaise } from '../../utils/currency';
+import { formatPaiseToInr } from '../../utils/currency';
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<MainTabParamList, 'HomeTab'>,
@@ -50,157 +59,154 @@ interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
-  card?: SkillCardData;
+  uiWidget?: JeenuUiWidget | null;
 }
 
-const QUICK_SKILLS: Array<{
-  key: SkillKey;
-  label: string;
-  prompt: string;
-}> = [
-  { key: 'dailyBrief', label: 'Daily brief', prompt: 'Give me today’s business brief' },
-  { key: 'discoverLeads', label: 'Discover leads', prompt: 'Discover new local leads' },
-  { key: 'hotLeads', label: 'Hot leads', prompt: 'Show my hot leads' },
-  { key: 'draftInvoice', label: 'Draft voice bill', prompt: 'Draft an invoice from voice or text' },
-  { key: 'overdueDues', label: 'Overdue dues', prompt: 'Show overdue payment dues' },
-  { key: 'sendUpiLinks', label: 'Send UPI links', prompt: 'Prepare UPI payment links' }
-];
+function mapUiWidgetToSkillCard(uiWidget?: JeenuUiWidget | null): SkillCardData | null {
+  if (!uiWidget) {
+    return null;
+  }
 
-function isSameIstDate(isoInput: string): boolean {
-  const parsed = new Date(isoInput);
-  if (Number.isNaN(parsed.getTime())) {
-    return false;
+  switch (uiWidget.type) {
+    case 'DASHBOARD_SUMMARY':
+      return {
+        skill: 'dailyBrief',
+        ...uiWidget.data
+      };
+    case 'INVOICE_DRAFT':
+      return {
+        skill: 'draftInvoice',
+        draft: uiWidget.data.draft
+      };
+    case 'OVERDUE_DUES':
+      return {
+        skill: 'overdueDues',
+        dues: uiWidget.data.dues,
+        overdueTotalPaise: uiWidget.data.overdueTotalPaise,
+        overdueCount: uiWidget.data.overdueCount
+      };
+    case 'HOT_LEADS':
+      return {
+        skill: 'hotLeads',
+        leads: uiWidget.data.leads,
+        filterLabel: uiWidget.data.filterLabel
+      };
+    case 'META_AD_CAMPAIGN':
+      return {
+        skill: 'metaAdCampaign',
+        result: uiWidget.data.result,
+        pendingActionId: uiWidget.data.pendingActionId ?? null
+      };
+    case 'META_AD_PREVIEW':
+      return {
+        skill: 'metaAdCampaign',
+        pendingActionId: uiWidget.data.pendingActionId ?? null,
+        result: uiWidget.data.result ?? {
+          mode: 'CREATED',
+          connected: true,
+          adAccountId: null,
+          adAccountName: null,
+          currency: 'INR',
+          campaignId: null,
+          adSetId: null,
+          adId: null,
+          status: 'PAUSED',
+          adsManagerUrl: null,
+          draft: {
+            campaignName: uiWidget.data.headline ?? 'Meta Ad Preview',
+            objective: 'OUTCOME_TRAFFIC',
+            dailyBudgetInr: uiWidget.data.dailyBudgetInr ?? 300,
+            city: uiWidget.data.city ?? 'Local',
+            targetAudience: uiWidget.data.targetAudience ?? '3 km Radius',
+            headline: uiWidget.data.headline ?? 'Local Promotion',
+            primaryText: uiWidget.data.primaryText ?? '',
+            destinationUrl: ''
+          },
+          note: null
+        }
+      };
+    case 'SOCIAL_POST_PREVIEW':
+      return {
+        skill: 'socialPostPreview',
+        pendingActionId: uiWidget.data.pendingActionId ?? null,
+        displayName: uiWidget.data.displayName ?? 'Social Post',
+        actionName: uiWidget.data.actionName ?? 'Publish Post',
+        payload: uiWidget.data.payload ?? {}
+      };
+    case 'CONNECT_APP':
+      return {
+        skill: 'connectApp',
+        appKey: uiWidget.data.appKey,
+        displayName: uiWidget.data.displayName,
+        description: uiWidget.data.description,
+        authType: uiWidget.data.authType,
+        hasPlatformCredentials: uiWidget.data.hasPlatformCredentials,
+        requestedGoal: uiWidget.data.requestedGoal
+      };
+    case 'ACTION_IDEAS':
+      return {
+        skill: 'actionIdeas',
+        topic: uiWidget.data.topic,
+        ideas: uiWidget.data.ideas
+      };
+    default:
+      return null;
   }
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  });
-  return formatter.format(parsed) === formatter.format(new Date());
-}
-
-function extractDiscoverParams(text: string): { category: string; city: string } {
-  const match = text.match(/(?:find|discover|search|hunt)\s+(.+?)\s+in\s+([a-zA-Z\s]{2,40})/i);
-  if (match) {
-    return {
-      category: (match[1] ?? '').replace(/\bleads\b/i, '').trim(),
-      city: (match[2] ?? '').trim()
-    };
-  }
-  return { category: '', city: '' };
-}
-
-function resolveSkillFromPrompt(text: string): SkillKey {
-  const lower = text.toLowerCase();
-  if (/(upi|vasool|payment\s*link|collect\s*due|send\s*link)/i.test(lower)) {
-    return 'sendUpiLinks';
-  }
-  if (/(overdue|unpaid|pending\s*due|dues|reminder)/i.test(lower)) {
-    return 'overdueDues';
-  }
-  if (/(discover|find\s+.*leads|hunt\s+leads|search\s+leads|local\s+leads)/i.test(lower)) {
-    return 'discoverLeads';
-  }
-  if (/(hot\s*lead|leads|prospect)/i.test(lower)) {
-    return 'hotLeads';
-  }
-  if (/(brief|summary|today|report|status|pipeline|chats|how\s+is\s+business)/i.test(lower)) {
-    return 'dailyBrief';
-  }
-  if (/(bill|invoice|gst|qty|quantity|bags|pcs|pieces|₹|rs\.?|rupees|\d+)/i.test(lower)) {
-    return 'draftInvoice';
-  }
-  return 'dailyBrief';
 }
 
 export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   const queryClient = useQueryClient();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
+  const activeTenant = useTenantStore((s) => s.activeTenant);
   const profile = useAuthStore((s) => s.profile);
   const openSidebar = useSidebarStore((s) => s.openSidebar);
-  const insets = useSafeAreaInsets();
+  const queuedPrompt = useSidebarStore((s) => s.queuedPrompt);
+  const resetChatNonce = useSidebarStore((s) => s.resetChatNonce);
+  const clearPrompt = useSidebarStore((s) => s.clearPrompt);
+  const simpleMode = useUiPreferencesStore((s) => s.simpleMode);
+  const { colors, isDark } = useAppTheme();
+  const { rf } = useResponsiveScale();
 
+  const [headerTab, setHeaderTab] = useState<ChatHeaderTab>('ai');
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [attachSheetOpen, setAttachSheetOpen] = useState(false);
+  const [triggerVoiceNonce, setTriggerVoiceNonce] = useState(0);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [busy, setBusy] = useState(false);
 
-  const oauthQuery = useQuery({
-    queryKey: ['oauth-connections', activeTenantId],
-    queryFn: () => tenantService.getOAuthConnections(),
+  const liveActivitiesQuery = useQuery({
+    queryKey: ['activities-live', activeTenantId, 'all'],
+    queryFn: () => activitiesService.getLiveActivities('all'),
+    enabled: Boolean(activeTenantId),
+    refetchInterval: 15000,
+    staleTime: 10000
+  });
+
+  const subscriptionQuery = useQuery({
+    queryKey: ['subscription', activeTenantId],
+    queryFn: () => subscriptionService.getCurrentSubscription(),
     enabled: Boolean(activeTenantId),
     staleTime: 15000
   });
 
-  const leadsQuery = useQuery({
-    queryKey: ['home-leads-snapshot', activeTenantId],
-    queryFn: () => leadService.listLeads({ limit: 30 }),
-    enabled: Boolean(activeTenantId),
-    staleTime: 15000
-  });
+  const planStatus = subscriptionQuery.data?.planStatus ?? activeTenant?.planStatus ?? 'TRIAL';
+  const planExpiresAt = subscriptionQuery.data?.planExpiresAt ?? null;
+  const isPlanExpired =
+    planExpiresAt !== null &&
+    !Number.isNaN(new Date(planExpiresAt).getTime()) &&
+    new Date(planExpiresAt).getTime() <= Date.now();
+  const isPaidUser = planStatus === 'ACTIVE' && !isPlanExpired;
+  const isPlanUrgent = planStatus === 'SUSPENDED' || isPlanExpired;
 
-  const invoicesQuery = useQuery({
-    queryKey: ['home-invoices-snapshot', activeTenantId],
-    queryFn: () => billingService.listInvoices({ limit: 30 }),
-    enabled: Boolean(activeTenantId),
-    staleTime: 15000
-  });
-
-  const recoverySummaryQuery = useQuery({
-    queryKey: ['recovery-summary', activeTenantId],
-    queryFn: () => recoveryService.getSummary(),
-    enabled: Boolean(activeTenantId),
-    staleTime: 15000
-  });
-
-  const upiQuery = useQuery({
-    queryKey: ['upi-config', activeTenantId],
-    queryFn: () => tenantService.getUpiConfig(),
-    enabled: Boolean(activeTenantId),
-    staleTime: 30000
-  });
-
-  const connectedProviders = useMemo(
-    () =>
-      new Set(
-        (oauthQuery.data ?? [])
-          .filter((conn) => conn.status === 'CONNECTED')
-          .map((conn) => conn.provider)
-      ),
-    [oauthQuery.data]
-  );
-
-  const metaConnected = connectedProviders.has('META_ADS');
-  const whatsappConnected = connectedProviders.has('WHATSAPP_CLOUD');
-  const upiConnected = Boolean(upiQuery.data?.isConfigured);
-  const connectedAppsCount =
-    Number(metaConnected) + Number(whatsappConnected) + Number(upiConnected);
-
-  const leads = leadsQuery.data?.items ?? [];
-  const invoices = invoicesQuery.data?.items ?? [];
-
-  const leadsTodayCount = useMemo(
-    () => leads.filter((lead) => isSameIstDate(lead.createdAt)).length,
-    [leads]
-  );
-
-  const billedTodayPaise = useMemo(() => {
-    let total = 0n;
-    for (const inv of invoices) {
-      if (isSameIstDate(inv.createdAt)) {
-        total += toBigIntPaise(inv.totalPaise);
-      }
-    }
-    return total.toString();
-  }, [invoices]);
+  const activeLeadsCount = liveActivitiesQuery.data?.pipeline.activeLeadsCount ?? 0;
+  const pendingDuesCount = liveActivitiesQuery.data?.pipeline.dueInvoicesCount ?? 0;
 
   const invalidateDashboard = (): void => {
     void Promise.all([
       queryClient.invalidateQueries({ queryKey: ['dashboard-summary', activeTenantId] }),
-      queryClient.invalidateQueries({ queryKey: ['home-leads-snapshot', activeTenantId] }),
-      queryClient.invalidateQueries({ queryKey: ['home-invoices-snapshot', activeTenantId] }),
-      queryClient.invalidateQueries({ queryKey: ['recovery-summary', activeTenantId] }),
+      queryClient.invalidateQueries({ queryKey: ['activities-live', activeTenantId] }),
+      queryClient.invalidateQueries({ queryKey: ['subscription', activeTenantId] }),
       queryClient.invalidateQueries({ queryKey: ['leads', activeTenantId] }),
       queryClient.invalidateQueries({ queryKey: ['invoices', activeTenantId] }),
       queryClient.invalidateQueries({ queryKey: ['recovery-dues', activeTenantId] })
@@ -218,171 +224,54 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     scrollToEnd();
   };
 
-  const runSkill = async (
-    skill: SkillKey,
-    userPromptText: string,
-    rawPrompt?: string
-  ): Promise<void> => {
-    if (busy) {
+  const sendChatMessage = async (text: string): Promise<void> => {
+    const trimmed = text.trim();
+    if (!trimmed || busy) {
       return;
     }
 
-    const userMsg: ChatMessage = {
+    const recentHistory = messages.slice(-8).map((entry) => ({
+      role: entry.role,
+      text: entry.text
+    }));
+
+    appendMessages({
       id: `u-${Date.now()}-${Math.random()}`,
       role: 'user',
-      text: userPromptText
-    };
-    appendMessages(userMsg);
+      text: trimmed
+    });
     setBusy(true);
 
     try {
-      if (skill === 'dailyBrief') {
-        const [summary, recSummary, oauthConns] = await Promise.all([
-          tenantService.getDashboardSummary(),
-          recoveryService.getSummary(),
-          tenantService.getOAuthConnections()
-        ]);
-        const activeSet = new Set(
-          oauthConns.filter((c) => c.status === 'CONNECTED').map((c) => c.provider)
-        );
-        const briefMsg: ChatMessage = {
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          text: `Here is your live business brief: ${leadsTodayCount} leads today, ${formatPaiseToInr(recSummary.collectedTodayPaise)} collected today, and ${formatPaiseToInr(recSummary.overdueTotalPaise)} overdue across ${recSummary.overdueCount} invoices.`,
-          card: {
-            skill: 'dailyBrief',
-            summary,
-            leadsTodayCount,
-            billedTodayPaise,
-            overdueTotalPaise: recSummary.overdueTotalPaise,
-            overdueCount: recSummary.overdueCount,
-            collectedTodayPaise: recSummary.collectedTodayPaise,
-            metaConnected: activeSet.has('META_ADS'),
-            whatsappConnected: activeSet.has('WHATSAPP_CLOUD'),
-            upiConnected: Boolean(upiQuery.data?.isConfigured)
-          }
-        };
-        appendMessages(briefMsg);
-        return;
+      const response = await jeenuService.chat({
+        message: trimmed,
+        history: recentHistory
+      });
+      if (
+        response.intent === 'DISCOVER_LEADS' ||
+        response.intent === 'CAPTURE_LEAD' ||
+        response.intent === 'CREATE_META_AD' ||
+        response.intent === 'UPDATE_SKILL'
+      ) {
+        void queryClient.invalidateQueries({ queryKey: ['leads', activeTenantId] });
+        void queryClient.invalidateQueries({ queryKey: ['activities-live', activeTenantId] });
+        void queryClient.invalidateQueries({ queryKey: ['dashboard-summary', activeTenantId] });
+        void queryClient.invalidateQueries({ queryKey: ['tenant-skills', activeTenantId] });
+        void queryClient.invalidateQueries({ queryKey: ['bot-config', activeTenantId] });
       }
-
-      if (skill === 'discoverLeads') {
-        const extracted = extractDiscoverParams(rawPrompt ?? '');
-        let queued = false;
-        if (extracted.category.length >= 2 && extracted.city.length >= 2) {
-          await leadService.discoverLeads({
-            category: extracted.category,
-            city: extracted.city,
-            limit: 25
-          });
-          queued = true;
-          invalidateDashboard();
-        }
-        appendMessages({
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          text: queued
-            ? `Lead discovery started for ${extracted.category} in ${extracted.city}.`
-            : 'Choose a category and city below to start finding local leads.',
-          card: {
-            skill: 'discoverLeads',
-            initialCategory: extracted.category,
-            initialCity: extracted.city,
-            alreadyQueued: queued
-          }
-        });
-        return;
-      }
-
-      if (skill === 'hotLeads') {
-        const hotPage = await leadService.listLeads({ status: 'HOT', limit: 6 });
-        let items = hotPage.items;
-        let label = 'Hot Leads';
-        if (items.length === 0) {
-          const recentPage = await leadService.listLeads({ limit: 5 });
-          items = recentPage.items;
-          label = 'Recent Leads';
-        }
-        appendMessages({
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          text:
-            items.length > 0
-              ? `Found ${items.length} ${label.toLowerCase()} in your pipeline.`
-              : 'No leads found yet in this workspace.',
-          card: {
-            skill: 'hotLeads',
-            leads: items,
-            filterLabel: label
-          }
-        });
-        return;
-      }
-
-      if (skill === 'draftInvoice') {
-        if (!rawPrompt) {
-          appendMessages({
-            id: `a-${Date.now()}`,
-            role: 'assistant',
-            text: 'Tap the microphone button below to speak a bill, or type items directly (for example: customer name, items, quantity, and price in ₹).'
-          });
-          return;
-        }
-        const draft = await billingService.parseVoiceText(rawPrompt);
-        appendMessages({
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          text: `Prepared an invoice draft totaling ${formatPaiseToInr(draft.totalPaise)}. Confirm below to save or send via WhatsApp.`,
-          card: {
-            skill: 'draftInvoice',
-            draft
-          }
-        });
-        return;
-      }
-
-      if (skill === 'overdueDues') {
-        const [duesPage, recSummary] = await Promise.all([
-          recoveryService.listDues({ bucket: 'overdue', limit: 5 }),
-          recoveryService.getSummary()
-        ]);
-        appendMessages({
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          text: `You have ${recSummary.overdueCount} overdue invoices totaling ${formatPaiseToInr(recSummary.overdueTotalPaise)}.`,
-          card: {
-            skill: 'overdueDues',
-            dues: duesPage.items,
-            overdueTotalPaise: recSummary.overdueTotalPaise,
-            overdueCount: recSummary.overdueCount
-          }
-        });
-        return;
-      }
-
-      // sendUpiLinks
-      const unpaidPage = await recoveryService.listDues({ bucket: 'all', limit: 5 });
-      const pendingItems = unpaidPage.items.filter(
-        (d) => d.status !== 'PAID' && d.status !== 'CANCELLED'
-      );
       appendMessages({
-        id: `a-${Date.now()}`,
+        id: `a-${Date.now()}-${Math.random()}`,
         role: 'assistant',
-        text:
-          pendingItems.length > 0
-            ? `Found ${pendingItems.length} unpaid invoices ready for UPI payment links.`
-            : 'All invoices are currently paid.',
-        card: {
-          skill: 'sendUpiLinks',
-          dues: pendingItems
-        }
+        text: response.replyText,
+        uiWidget: response.uiWidget ?? null
       });
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Something went wrong';
       appendMessages({
-        id: `a-${Date.now()}`,
+        id: `a-${Date.now()}-${Math.random()}`,
         role: 'assistant',
-        text: msg
+        text: msg,
+        uiWidget: null
       });
     } finally {
       setBusy(false);
@@ -390,8 +279,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   };
 
   const handleSendText = (text: string): void => {
-    const skill = resolveSkillFromPrompt(text);
-    void runSkill(skill, text, text);
+    void sendChatMessage(text);
   };
 
   const handleVoiceAudioReady = async (audio: RecordedAudioResult): Promise<void> => {
@@ -399,6 +287,10 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
       return;
     }
     const placeholderId = `u-${Date.now()}`;
+    const recentHistory = messages.slice(-8).map((entry) => ({
+      role: entry.role,
+      text: entry.text
+    }));
     appendMessages({
       id: placeholderId,
       role: 'user',
@@ -408,30 +300,54 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
 
     try {
       const draft = await billingService.parseVoiceAudio(audio.uri, audio.mimeType);
+      const transcript = draft.rawVoiceTranscript?.trim() || 'Voice message';
       setMessages((prev) =>
-        prev.map((m) =>
-          m.id === placeholderId
-            ? { ...m, text: draft.rawVoiceTranscript || 'Voice bill command' }
-            : m
-        )
+        prev.map((m) => (m.id === placeholderId ? { ...m, text: transcript } : m))
       );
-      appendMessages({
-        id: `a-${Date.now()}`,
-        role: 'assistant',
-        text: `Drafted invoice for ${formatPaiseToInr(draft.totalPaise)} from your voice note.`,
-        card: {
-          skill: 'draftInvoice',
-          draft
+
+      if (draft.items && draft.items.length > 0) {
+        appendMessages({
+          id: `a-${Date.now()}-${Math.random()}`,
+          role: 'assistant',
+          text: `Drafted invoice for ${formatPaiseToInr(draft.totalPaise)} from your voice note.`,
+          uiWidget: {
+            type: 'INVOICE_DRAFT',
+            data: { draft }
+          }
+        });
+      } else {
+        const chatResponse = await jeenuService.chat({
+          message: transcript,
+          history: recentHistory
+        });
+        if (
+          chatResponse.intent === 'DISCOVER_LEADS' ||
+          chatResponse.intent === 'CAPTURE_LEAD' ||
+          chatResponse.intent === 'CREATE_META_AD' ||
+          chatResponse.intent === 'UPDATE_SKILL'
+        ) {
+          void queryClient.invalidateQueries({ queryKey: ['leads', activeTenantId] });
+          void queryClient.invalidateQueries({ queryKey: ['activities-live', activeTenantId] });
+          void queryClient.invalidateQueries({ queryKey: ['dashboard-summary', activeTenantId] });
+          void queryClient.invalidateQueries({ queryKey: ['tenant-skills', activeTenantId] });
+          void queryClient.invalidateQueries({ queryKey: ['bot-config', activeTenantId] });
         }
-      });
+        appendMessages({
+          id: `a-${Date.now()}-${Math.random()}`,
+          role: 'assistant',
+          text: chatResponse.replyText,
+          uiWidget: chatResponse.uiWidget ?? null
+        });
+      }
     } catch (error) {
       appendMessages({
-        id: `a-${Date.now()}`,
+        id: `a-${Date.now()}-${Math.random()}`,
         role: 'assistant',
         text:
           error instanceof Error
             ? error.message
-            : 'Could not parse voice audio. Try typing or speaking clearly.'
+            : 'Could not parse voice audio. Try typing or speaking clearly.',
+        uiWidget: null
       });
     } finally {
       setBusy(false);
@@ -451,100 +367,272 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     });
   };
 
-  const handleSelectQuickTag = (tag: QuickMenuTagKey): void => {
-    switch (tag) {
-      case 'bill':
-        void runSkill('draftInvoice', 'Draft an invoice');
+  const handleTriggerSkill = (skill: SkillKey): void => {
+    switch (skill) {
+      case 'dailyBrief':
+        void sendChatMessage("Show today's dashboard");
         break;
-      case 'dues':
-        void runSkill('overdueDues', 'Show overdue dues');
+      case 'hotLeads':
+        void sendChatMessage('Show my hot leads');
         break;
-      case 'chats':
-        navigation.navigate('MainTabs', { screen: 'InboxTab' });
+      case 'overdueDues':
+        void sendChatMessage('Show overdue dues');
         break;
-      case 'leads':
-        void runSkill('hotLeads', 'Show my hot leads');
+      case 'draftInvoice':
+        void sendChatMessage('Draft an invoice');
         break;
-      case 'daily_brief':
-        void runSkill('dailyBrief', 'Give me today’s business brief');
+      case 'sendUpiLinks':
+        void sendChatMessage('Show overdue dues');
+        break;
+      case 'discoverLeads':
+        navigation.navigate('MainTabs', {
+          screen: 'CustomersTab',
+          params: { segment: 'leads' }
+        });
         break;
     }
   };
 
   const firstName = profile?.fullName?.trim().split(' ')[0] || 'there';
+  const businessName = activeTenant?.businessName?.trim() || 'your business';
+
+  useEffect(() => {
+    if (resetChatNonce > 0) {
+      setMessages([]);
+      setHeaderTab('ai');
+    }
+  }, [resetChatNonce]);
+
+  useEffect(() => {
+    if (queuedPrompt && !busy) {
+      const promptText = queuedPrompt.text;
+      clearPrompt();
+      setHeaderTab('ai');
+      void sendChatMessage(promptText);
+    }
+  }, [busy, clearPrompt, queuedPrompt]);
+
+  const recentTasks: ComposerQuickAction[] = useMemo(() => {
+    const pills: ComposerQuickAction[] = [];
+
+    if (!isPaidUser) {
+      pills.push({
+        key: 'try_pro',
+        label: 'Try Jeenora Pro',
+        variant: 'primary',
+        iconKind: 'spark',
+        onPress: () => navigation.navigate('SubscriptionPlans')
+      });
+    }
+
+    pills.push(
+      {
+        key: 'try_skills',
+        label: 'Try Skills',
+        iconKind: 'skills',
+        onPress: () => navigation.navigate('TenantSkills')
+      },
+      {
+        key: 'create_ads',
+        label: 'Create Ads',
+        iconKind: 'ads',
+        onPress: () => void sendChatMessage('Prepare a local Meta ad campaign for my business')
+      },
+      {
+        key: 'voice_bill',
+        label: 'Voice Bill',
+        iconKind: 'dot',
+        dotColor: DESIGN_TOKENS.statusActiveDot,
+        onPress: () => setTriggerVoiceNonce((n) => n + 1)
+      },
+      {
+        key: 'pending_dues',
+        label: pendingDuesCount > 0 ? `${pendingDuesCount} Pending Dues` : 'Pending Dues',
+        iconKind: 'dot',
+        dotColor: DESIGN_TOKENS.statusPendingDot,
+        onPress: () => void sendChatMessage('Show pending dues')
+      }
+    );
+
+    if (activeLeadsCount > 0) {
+      pills.push({
+        key: 'active_leads',
+        label: `${activeLeadsCount} Active Leads`,
+        iconKind: 'dot',
+        dotColor: DESIGN_TOKENS.statusActiveDot,
+        onPress: () => void sendChatMessage('Show hot leads')
+      });
+    }
+
+    return pills;
+  }, [activeLeadsCount, isPaidUser, navigation, pendingDuesCount]);
 
   return (
-    <View className="flex-1 bg-[#F8FAFC]">
-      <View style={{ paddingTop: insets.top }} className="bg-white">
-        <JeenuChatHeader
-          connectedAppsCount={connectedAppsCount}
-          walletPaise={recoverySummaryQuery.data?.collectedTodayPaise ?? '0'}
-          onPressWallet={() => navigation.navigate('MainTabs', { screen: 'RecoveryTab' })}
-          onPressChannels={() => navigation.navigate('OAuthConnections')}
-        />
-      </View>
+    <SafeAreaView
+      edges={['left', 'right']}
+      style={[styles.container, { backgroundColor: colors.canvas }]}
+    >
+      <ChatHeader
+        activeTab={headerTab}
+        onSelectTab={setHeaderTab}
+        onPressMenu={openSidebar}
+        onPressNotifications={() => navigation.navigate('ActivitiesTab')}
+        hasNotificationDot={pendingDuesCount > 0 || activeLeadsCount > 0}
+      />
 
       <EmailVerifyBanner />
 
+      {headerTab === 'apps' ? (
+        <View style={styles.flexOne}>
+          <AppsScreen embedded />
+        </View>
+      ) : (
+        <>
+          {activeTenantId && !isPaidUser && messages.length > 0 ? (
+        <View
+          style={[
+            styles.planWarningBanner,
+            isPlanUrgent
+              ? isDark
+                ? styles.planBannerUrgentDark
+                : styles.planBannerUrgentLight
+              : isDark
+                ? styles.planBannerTrialDark
+                : styles.planBannerTrialLight
+          ]}
+        >
+          <View style={styles.planBannerLeft}>
+            <AlertTriangle
+              size={16}
+              strokeWidth={2.2}
+              color={
+                isPlanUrgent
+                  ? isDark
+                    ? '#F87171'
+                    : '#DC2626'
+                  : isDark
+                    ? '#FBBF24'
+                    : '#D97706'
+              }
+            />
+            <Text
+              numberOfLines={2}
+              style={[
+                styles.planBannerText,
+                {
+                  fontSize: rf(12.5),
+                  lineHeight: rf(17.5),
+                  color: isPlanUrgent
+                    ? isDark
+                      ? '#FECACA'
+                      : '#991B1B'
+                    : isDark
+                      ? '#FDE68A'
+                      : '#92400E'
+                }
+              ]}
+            >
+              {isPlanUrgent
+                ? 'Subscription unpaid or expired — pay now to unlock Pro.'
+                : 'Not a paid Pro user — pay now to activate Pro features.'}
+            </Text>
+          </View>
+          <TouchableOpacity
+            activeOpacity={0.82}
+            onPress={() => {
+              lightTap();
+              navigation.navigate('SubscriptionPlans');
+            }}
+            style={[
+              styles.planPayButton,
+              { backgroundColor: isPlanUrgent ? '#DC2626' : '#D97706' }
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Pay to upgrade to Pro"
+          >
+            <Text style={[styles.planPayButtonText, { fontSize: rf(12) }]}>
+              Pay Now
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
       <KeyboardAvoidingView
-        className="flex-1"
+        style={styles.flexOne}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <ScrollView
-          ref={scrollRef}
-          className="flex-1"
-          contentContainerClassName={
-            messages.length === 0
-              ? 'flex-grow justify-center px-4 py-6'
-              : 'gap-3.5 px-4 py-4'
-          }
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
+        <View style={styles.flexOne}>
+          <ChatJWallpaper />
+          <ScrollView
+            ref={scrollRef}
+            style={styles.flexOne}
+            contentContainerStyle={
+              messages.length === 0
+                ? styles.emptyScrollContent
+                : styles.messagesScrollContent
+            }
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            overScrollMode="never"
+          >
           {messages.length === 0 ? (
-            <View className="items-center">
-              <Text
-                style={{ fontSize: 22, fontWeight: '700', letterSpacing: -0.3 }}
-                className="text-center text-[#0F172A]"
-              >
-                Hi {firstName}, how can I help?
-              </Text>
-            </View>
+            <ChatEmptyState
+              ownerName={firstName}
+              businessName={businessName}
+              simpleMode={simpleMode}
+              disabled={busy}
+              onPressVoiceBill={() => setTriggerVoiceNonce((n) => n + 1)}
+              onPressQuickPrompt={(prompt) => void sendChatMessage(prompt)}
+            />
           ) : (
             <>
               {messages.map((msg) =>
                 msg.role === 'user' ? (
-                  <View key={msg.id} className="items-end">
-                    <View className="max-w-[84%] rounded-2xl rounded-tr-sm border border-[#2563EB]/25 bg-[#EFF6FF] px-3.5 py-2.5">
+                  <View key={msg.id} style={styles.userBubbleRow}>
+                    <View
+                      style={[
+                        styles.userBubble,
+                        {
+                          backgroundColor: isDark
+                            ? '#1E3A8A'
+                            : DESIGN_TOKENS.userBubbleBg,
+                          borderColor: isDark ? '#3B82F6' : '#DCE4FF'
+                        }
+                      ]}
+                    >
                       <Text
-                        style={{ fontSize: 14, lineHeight: 20, fontWeight: '500' }}
-                        className="text-[#0F172A]"
+                        style={[
+                          styles.userBubbleText,
+                          {
+                            fontSize: rf(15),
+                            lineHeight: rf(21.5),
+                            color: colors.textPrimary
+                          }
+                        ]}
                       >
                         {msg.text}
                       </Text>
                     </View>
                   </View>
-                ) : (
-                  <View key={msg.id} className="flex-row items-start gap-2.5">
-                    <View className="pt-0.5">
-                      <JeenuAvatar size="sm" />
-                    </View>
-                    <View className="flex-1">
-                      <Text
-                        style={{ fontSize: 14, lineHeight: 20 }}
-                        className="text-[#0F172A]"
-                      >
-                        {msg.text}
-                      </Text>
-                      {msg.card ? (
+                ) : msg.uiWidget?.type === 'ACTION_IDEAS' ||
+                  msg.uiWidget?.type === 'META_AD_CAMPAIGN' ||
+                  msg.uiWidget?.type === 'META_AD_PREVIEW' ||
+                  msg.uiWidget?.type === 'SOCIAL_POST_PREVIEW' ? (
+                  <View key={msg.id} style={styles.standaloneCardWrap}>
+                    {(() => {
+                      const widgetCard = mapUiWidgetToSkillCard(msg.uiWidget);
+                      if (!widgetCard) {
+                        return null;
+                      }
+                      return (
                         <SkillActionCard
-                          data={msg.card}
-                          onTriggerSkill={(skill) => {
-                            const found = QUICK_SKILLS.find((s) => s.key === skill);
-                            void runSkill(skill, found?.prompt ?? skill);
-                          }}
+                          data={widgetCard}
+                          onTriggerSkill={handleTriggerSkill}
                           onOpenLeads={() =>
-                            navigation.navigate('MainTabs', { screen: 'LeadsTab' })
+                            navigation.navigate('MainTabs', {
+                              screen: 'CustomersTab',
+                              params: { segment: 'leads' }
+                            })
                           }
                           onOpenLeadDetail={(leadId) =>
                             navigation.navigate('LeadDetail', { leadId })
@@ -554,58 +642,388 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                             navigation.navigate('InvoiceDetail', { invoiceId })
                           }
                           onOpenDues={() =>
-                            navigation.navigate('MainTabs', { screen: 'RecoveryTab' })
+                            navigation.navigate('MainTabs', {
+                              screen: 'MoneyTab',
+                              params: { segment: 'recovery' }
+                            })
                           }
                           onOpenConnections={() =>
-                            navigation.navigate('OAuthConnections')
+                            navigation.navigate('Apps', { focusAppKey: 'meta_ads' })
                           }
+                          onOpenApps={(appKey, autoConnect) =>
+                            navigation.navigate(
+                              'Apps',
+                              appKey ? { focusAppKey: appKey, autoConnect } : undefined
+                            )
+                          }
+                          onRunPrompt={(prompt) => {
+                            void sendChatMessage(prompt);
+                          }}
                           onMutationComplete={invalidateDashboard}
                         />
-                      ) : null}
+                      );
+                    })()}
+                  </View>
+                ) : (
+                  <View key={msg.id} style={styles.assistantRow}>
+                    <View style={styles.assistantAvatarCol}>
+                      <JeenuAvatar size="sm" />
+                    </View>
+                    <View style={styles.flexOne}>
+                      <Text
+                        style={[
+                          styles.assistantText,
+                          {
+                            fontSize: rf(15),
+                            lineHeight: rf(22),
+                            color: colors.textPrimary
+                          }
+                        ]}
+                      >
+                        {msg.text}
+                      </Text>
+                      {(() => {
+                        const widgetCard = mapUiWidgetToSkillCard(msg.uiWidget);
+                        if (!widgetCard) {
+                          return null;
+                        }
+                        return (
+                          <SkillActionCard
+                            data={widgetCard}
+                            onTriggerSkill={handleTriggerSkill}
+                            onOpenLeads={() =>
+                              navigation.navigate('MainTabs', {
+                                screen: 'CustomersTab',
+                                params: { segment: 'leads' }
+                              })
+                            }
+                            onOpenLeadDetail={(leadId) =>
+                              navigation.navigate('LeadDetail', { leadId })
+                            }
+                            onOpenChat={handleOpenChatFromLead}
+                            onOpenInvoice={(invoiceId) =>
+                              navigation.navigate('InvoiceDetail', { invoiceId })
+                            }
+                            onOpenDues={() =>
+                              navigation.navigate('MainTabs', {
+                                screen: 'MoneyTab',
+                                params: { segment: 'recovery' }
+                              })
+                            }
+                            onOpenConnections={() =>
+                              navigation.navigate('Apps', { focusAppKey: 'meta_ads' })
+                            }
+                            onOpenApps={(appKey, autoConnect) =>
+                              navigation.navigate(
+                                'Apps',
+                                appKey ? { focusAppKey: appKey, autoConnect } : undefined
+                              )
+                            }
+                            onRunPrompt={(prompt) => {
+                              void sendChatMessage(prompt);
+                            }}
+                            onMutationComplete={invalidateDashboard}
+                          />
+                        );
+                      })()}
                     </View>
                   </View>
                 )
               )}
 
               {busy ? (
-                <View className="flex-row items-center gap-2.5">
+                <View style={styles.busyRow}>
                   <JeenuAvatar size="sm" />
-                  <View className="flex-row items-center gap-2 rounded-2xl border border-[#E2E8F0] bg-white px-3 py-2">
-                    <ActivityIndicator size="small" color="#2563EB" />
-                    <Text style={{ fontSize: 12.5 }} className="text-[#64748B]">
-                      Jeenu is checking live workspace data...
+                  <View
+                    style={[
+                      styles.busyBubble,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.border
+                      }
+                    ]}
+                  >
+                    <ActivityIndicator
+                      size="small"
+                      color={isDark ? '#60A5FA' : '#0052CC'}
+                    />
+                    <Text
+                      style={[
+                        styles.busyText,
+                        { fontSize: rf(13), color: colors.textSecondary }
+                      ]}
+                    >
+                      Jeenu is thinking...
                     </Text>
                   </View>
                 </View>
               ) : null}
             </>
           )}
-        </ScrollView>
-
-        <View
-          style={{
-            paddingBottom: Math.max(insets.bottom - 14, 2)
-          }}
-          className="bg-[#F8FAFC]"
-        >
-          <QuickMenuTagsBar
-            disabled={busy}
-            onSelectTag={handleSelectQuickTag}
-          />
-
-          <ChatComposerBar
-            onSendText={handleSendText}
-            onVoiceAudioReady={(audio) => void handleVoiceAudioReady(audio)}
-            onPressPlus={openSidebar}
-            busy={busy}
-          />
+          </ScrollView>
         </View>
+
+        <ChatComposer
+          onSendText={handleSendText}
+          onVoiceAudioReady={(audio) => void handleVoiceAudioReady(audio)}
+          onPressAttach={() => setAttachSheetOpen(true)}
+          quickActions={recentTasks}
+          triggerVoiceNonce={triggerVoiceNonce}
+          busy={busy}
+        />
       </KeyboardAvoidingView>
+        </>
+      )}
+
+      <ModalSheet
+        visible={attachSheetOpen}
+        title="Quick Upload & Billing"
+        onClose={() => setAttachSheetOpen(false)}
+      >
+        <View style={styles.attachSheetList}>
+          <TouchableOpacity
+            activeOpacity={0.82}
+            onPress={() => {
+              lightTap();
+              setAttachSheetOpen(false);
+              navigation.navigate('KnowledgeBase');
+            }}
+            style={[
+              styles.attachOptionCard,
+              {
+                backgroundColor: isDark ? colors.elevated : '#F8FAFC',
+                borderColor: colors.border
+              }
+            ]}
+            accessibilityRole="button"
+          >
+            <View
+              style={[
+                styles.attachOptionIcon,
+                { backgroundColor: isDark ? '#172554' : '#EFF6FF' }
+              ]}
+            >
+              <FileSpreadsheet
+                size={18}
+                strokeWidth={2}
+                color={isDark ? '#60A5FA' : '#0052CC'}
+              />
+            </View>
+            <View style={styles.flexOne}>
+              <Text
+                style={[
+                  styles.attachOptionTitle,
+                  { fontSize: rf(14.5), color: colors.textPrimary }
+                ]}
+              >
+                Upload Price List or Catalog
+              </Text>
+              <Text
+                style={[
+                  styles.attachOptionSub,
+                  { fontSize: rf(12), color: colors.textMuted }
+                ]}
+              >
+                PDF, Excel (.xlsx/.csv) or FAQ for AI quoting
+              </Text>
+            </View>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            activeOpacity={0.82}
+            onPress={() => {
+              lightTap();
+              setAttachSheetOpen(false);
+              navigation.navigate('MainTabs', {
+                screen: 'MoneyTab',
+                params: { segment: 'billing' }
+              });
+            }}
+            style={[
+              styles.attachOptionCard,
+              {
+                backgroundColor: isDark ? colors.elevated : '#F8FAFC',
+                borderColor: colors.border
+              }
+            ]}
+            accessibilityRole="button"
+          >
+            <View
+              style={[
+                styles.attachOptionIcon,
+                { backgroundColor: isDark ? '#052E16' : '#ECFDF5' }
+              ]}
+            >
+              <Receipt
+                size={18}
+                strokeWidth={2}
+                color={isDark ? '#4ADE80' : '#16A34A'}
+              />
+            </View>
+            <View style={styles.flexOne}>
+              <Text
+                style={[
+                  styles.attachOptionTitle,
+                  { fontSize: rf(14.5), color: colors.textPrimary }
+                ]}
+              >
+                Create GST Invoice / Receipt
+              </Text>
+              <Text
+                style={[
+                  styles.attachOptionSub,
+                  { fontSize: rf(12), color: colors.textMuted }
+                ]}
+              >
+                Generate &amp; send PDF bill with UPI link
+              </Text>
+            </View>
+          </TouchableOpacity>
+        </View>
+      </ModalSheet>
 
       <WorkspaceSwitcherSheet
         visible={switcherOpen}
         onClose={() => setSwitcherOpen(false)}
       />
-    </View>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1
+  },
+  flexOne: {
+    flex: 1
+  },
+  planWarningBanner: {
+    marginHorizontal: 14,
+    marginTop: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10
+  },
+  planBannerTrialLight: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A'
+  },
+  planBannerTrialDark: {
+    backgroundColor: '#451A03',
+    borderColor: '#B45309'
+  },
+  planBannerUrgentLight: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA'
+  },
+  planBannerUrgentDark: {
+    backgroundColor: '#450A0A',
+    borderColor: '#B91C1C'
+  },
+  planBannerLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8
+  },
+  planBannerText: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.semibold
+  },
+  planPayButton: {
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    flexShrink: 0
+  },
+  planPayButtonText: {
+    color: '#FFFFFF',
+    fontFamily: FONT_FAMILY.bold
+  },
+  emptyScrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 16
+  },
+  messagesScrollContent: {
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    gap: 14
+  },
+  userBubbleRow: {
+    alignItems: 'flex-end'
+  },
+  userBubble: {
+    maxWidth: '84%',
+    borderRadius: 18,
+    borderTopRightRadius: 4,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 10
+  },
+  userBubbleText: {
+    fontFamily: FONT_FAMILY.medium
+  },
+  assistantRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10
+  },
+  standaloneCardWrap: {
+    width: '100%'
+  },
+  assistantAvatarCol: {
+    paddingTop: 2
+  },
+  assistantText: {
+    fontFamily: FONT_FAMILY.regular
+  },
+  busyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10
+  },
+  busyBubble: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8
+  },
+  busyText: {
+    fontFamily: FONT_FAMILY.medium
+  },
+  attachSheetList: {
+    gap: 10
+  },
+  attachOptionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 13
+  },
+  attachOptionIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  attachOptionTitle: {
+    fontFamily: FONT_FAMILY.semibold
+  },
+  attachOptionSub: {
+    marginTop: 2,
+    fontFamily: FONT_FAMILY.regular
+  }
+});

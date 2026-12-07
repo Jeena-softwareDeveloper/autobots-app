@@ -20,10 +20,21 @@ export interface TenantSummary {
   businessName: string;
   gstin: string | null;
   businessAddress: string | null;
+  country?: string | null;
+  city?: string | null;
+  state?: string | null;
+  businessPhone?: string | null;
+  currencyCode?: string | null;
   businessCategory: string;
   businessDetails?: string | null;
   upiId?: string | null;
   upiPayeeName?: string | null;
+  bankName?: string | null;
+  bankAccountHolder?: string | null;
+  bankAccountNumber?: string | null;
+  bankIfscCode?: string | null;
+  onboardingStep?: number;
+  onboardingCompleted?: boolean;
   planStatus: PlanStatus;
   role: TenantRole;
   joinedAt?: string;
@@ -113,12 +124,20 @@ export interface DashboardSummary {
 export interface TenantUpiConfig {
   upiId: string | null;
   upiPayeeName: string;
+  bankName: string | null;
+  bankAccountHolder: string | null;
+  bankAccountNumber: string | null;
+  bankIfscCode: string | null;
   isConfigured: boolean;
 }
 
 export interface UpdateUpiConfigPayload {
-  upiId: string;
+  upiId?: string;
   upiPayeeName?: string;
+  bankName?: string;
+  bankAccountHolder?: string;
+  bankAccountNumber?: string;
+  bankIfscCode?: string;
 }
 
 export interface WhatsAppConnectionSummary {
@@ -140,14 +159,23 @@ export interface TenantSkillRecord {
 }
 
 export interface TenantOnboardingPayload {
+  ownerName?: string;
   businessName: string;
   industry: string;
   businessDetails?: string;
+  country?: string;
+  city?: string;
+  state?: string;
+  businessPhone?: string;
   preferredLanguage: 'ta' | 'en' | 'hi' | 'te' | 'kn' | 'ml';
   currencyCode: string;
   gstin?: string;
   businessAddress?: string;
   upiId?: string;
+  bankName?: string;
+  bankAccountHolder?: string;
+  bankAccountNumber?: string;
+  bankIfscCode?: string;
 }
 
 export interface TenantOnboardingResult {
@@ -157,10 +185,21 @@ export interface TenantOnboardingResult {
     businessName: string;
     gstin: string | null;
     businessAddress: string | null;
+    country?: string | null;
+    city?: string | null;
+    state?: string | null;
+    businessPhone?: string | null;
+    currencyCode?: string | null;
     businessCategory: string;
     businessDetails: string | null;
     upiId: string | null;
     upiPayeeName: string | null;
+    bankName: string | null;
+    bankAccountHolder: string | null;
+    bankAccountNumber: string | null;
+    bankIfscCode: string | null;
+    onboardingStep?: number;
+    onboardingCompleted?: boolean;
     planStatus: PlanStatus;
     createdAt: string;
     updatedAt: string;
@@ -171,7 +210,10 @@ export interface TenantOnboardingResult {
 export interface KnowledgeDocument {
   id: string;
   tenantId: string;
+  skillId?: string | null;
   title: string;
+  fileName?: string | null;
+  mimeType?: string | null;
   docType: KnowledgeDocType;
   status: KnowledgeStatus;
   createdAt: string;
@@ -182,10 +224,70 @@ export interface KnowledgeDocument {
   };
 }
 
+export type SkillCategory = 'PRICING' | 'CATALOG' | 'FAQ' | 'POLICY' | 'WORKFLOW';
+
+export interface FormattedTenantSkill {
+  id: string;
+  tenantId: string;
+  skillKey: string;
+  title: string;
+  category: SkillCategory;
+  customPrompt: string;
+  isEnabled: boolean;
+  isCore: boolean;
+  sourceDocumentId: string | null;
+  sourceDocumentTitle: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateTenantSkillPayload {
+  title: string;
+  category: SkillCategory;
+  customPrompt: string;
+  isEnabled?: boolean;
+}
+
+export interface UpdateTenantSkillPayload {
+  title?: string;
+  category?: SkillCategory;
+  customPrompt?: string;
+  isEnabled?: boolean;
+}
+
+export interface StructuredSkillTable {
+  headers: string[];
+  rows: string[][];
+}
+
+export interface TenantSkillDetailResult {
+  skill: FormattedTenantSkill;
+  sourceDocument: {
+    id: string;
+    title: string;
+    fileName: string | null;
+    mimeType: string | null;
+    docType: string;
+    status: string;
+    rawContent: string;
+    createdAt: string;
+  } | null;
+  table: StructuredSkillTable | null;
+  notes: string[];
+}
+
 export interface CreateKnowledgeDocumentPayload {
   title: string;
   docType: KnowledgeDocType;
   rawContent: string;
+}
+
+export interface UploadKnowledgeFileResult {
+  document: KnowledgeDocument;
+  jobId: string | null;
+  detectedKind: 'image' | 'pdf' | 'spreadsheet' | 'docx' | 'text';
+  extractedTextPreview: string;
+  extractedSkills: FormattedTenantSkill[];
 }
 
 export interface PolishBusinessDetailsPayload {
@@ -193,4 +295,55 @@ export interface PolishBusinessDetailsPayload {
   industry?: string;
   rawText: string;
   preferredLanguage?: import('./auth.types').PreferredLanguage;
+}
+
+export interface OnboardingDraftState {
+  tenantId: string | null;
+  onboardingCompleted: boolean;
+  onboardingStep: number;
+  ownerName: string;
+  businessName: string;
+  industry: string;
+  businessDetails: string;
+  country: string;
+  city: string;
+  state: string;
+  businessPhone: string;
+  currencyCode: string;
+  preferredLanguage: import('./auth.types').PreferredLanguage;
+  businessAddress: string;
+  gstin: string;
+  upiId: string;
+  bankName: string;
+  bankAccountHolder: string;
+  bankAccountNumber: string;
+  bankIfscCode: string;
+}
+
+export interface SaveOnboardingDraftPayload {
+  ownerName?: string;
+  businessName?: string;
+  industry?: string;
+  businessDetails?: string;
+  country?: string;
+  city?: string;
+  state?: string;
+  businessPhone?: string;
+  currencyCode?: string;
+  preferredLanguage?: import('./auth.types').PreferredLanguage;
+  businessAddress?: string;
+  gstin?: string;
+  upiId?: string;
+  bankName?: string;
+  bankAccountHolder?: string;
+  bankAccountNumber?: string;
+  bankIfscCode?: string;
+  onboardingStep?: number;
+}
+
+export interface SaveOnboardingDraftResponse {
+  tenantId: string;
+  onboardingStep: number;
+  onboardingCompleted: boolean;
+  savedAt: string;
 }

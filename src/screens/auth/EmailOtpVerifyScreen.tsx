@@ -14,7 +14,7 @@ import {
   TouchableOpacity,
   View
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import type { AuthStackParamList } from '../../navigation/navigationTypes';
@@ -22,6 +22,7 @@ import { authService } from '../../services/authService';
 import { useAuthStore } from '../../store/authStore';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
+import { rf } from '../../theme/responsive';
 import { useAppTheme } from '../../theme/useAppTheme';
 import {
   buildAvatarInitials,
@@ -138,7 +139,7 @@ export function EmailOtpVerifyScreen({
   const focusedSlotIndex = Math.min(code.length, OTP_LENGTH - 1);
 
   return (
-    <View style={[styles.screen, { backgroundColor: bg }]}>
+    <SafeAreaView edges={['left', 'right']} style={[styles.screen, { backgroundColor: bg }]}>
       {!isDark ? (
         <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} pointerEvents="none">
           <Defs>
@@ -152,7 +153,7 @@ export function EmailOtpVerifyScreen({
         </Svg>
       ) : null}
 
-      <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
+      <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 8) + 4 }]}>
         <TouchableOpacity
           activeOpacity={0.8}
           onPress={() => {
@@ -331,7 +332,7 @@ export function EmailOtpVerifyScreen({
           </Text>
         </View>
       ) : null}
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -375,7 +376,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#16A34A'
   },
   stepTextGreen: {
-    fontSize: 12,
+    fontSize: rf(12.5),
     fontWeight: '700',
     color: '#15803D'
   },
@@ -411,7 +412,7 @@ const styles = StyleSheet.create({
     elevation: 2
   },
   title: {
-    fontSize: 24,
+    fontSize: rf(24),
     fontWeight: '700',
     textAlign: 'center'
   },
@@ -423,14 +424,14 @@ const styles = StyleSheet.create({
     marginTop: 8
   },
   subtitle: {
-    fontSize: 13.5
+    fontSize: rf(14)
   },
   subtitleEmail: {
-    fontSize: 13.5,
+    fontSize: rf(14),
     fontWeight: '600'
   },
   changeLink: {
-    fontSize: 13.5,
+    fontSize: rf(14),
     fontWeight: '600',
     color: '#0052CC'
   },
@@ -460,7 +461,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center'
   },
   otpDigit: {
-    fontSize: 20,
+    fontSize: rf(20.5),
     fontWeight: '700',
     fontVariant: ['tabular-nums']
   },
@@ -470,7 +471,7 @@ const styles = StyleSheet.create({
     borderRadius: 2.5
   },
   errorText: {
-    fontSize: 12,
+    fontSize: rf(12.5),
     color: '#DC2626',
     marginTop: 10,
     textAlign: 'center'
@@ -483,10 +484,10 @@ const styles = StyleSheet.create({
     marginTop: 16
   },
   resendPrompt: {
-    fontSize: 12.5
+    fontSize: rf(13)
   },
   resendAction: {
-    fontSize: 12.5,
+    fontSize: rf(13),
     fontWeight: '700',
     fontVariant: ['tabular-nums']
   },
@@ -503,7 +504,7 @@ const styles = StyleSheet.create({
   },
   ctaButtonText: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: rf(15.5),
     fontWeight: '700'
   },
   bottomFooter: {
@@ -511,7 +512,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20
   },
   spamHint: {
-    fontSize: 11.5,
+    fontSize: rf(12),
     textAlign: 'center'
   }
 });

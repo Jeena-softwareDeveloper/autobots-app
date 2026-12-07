@@ -1,7 +1,10 @@
 import type { ApiSuccessResponse, CursorPage } from '../types/api.types';
 import type {
+  CaptureLeadPayload,
+  CaptureLeadResponse,
   CreateLeadPayload,
   DiscoverLeadsPayload,
+  DiscoverLeadsResponse,
   Lead,
   ListLeadsParams,
   UpdateLeadPayload
@@ -9,9 +12,17 @@ import type {
 import { apiClient } from './apiClient';
 
 export const leadService = {
-  async discoverLeads(payload: DiscoverLeadsPayload): Promise<{ jobId: string | null }> {
-    const response = await apiClient.post<ApiSuccessResponse<{ jobId: string | null }>>(
+  async discoverLeads(payload: DiscoverLeadsPayload): Promise<DiscoverLeadsResponse> {
+    const response = await apiClient.post<ApiSuccessResponse<DiscoverLeadsResponse>>(
       '/leads/discover',
+      payload
+    );
+    return response.data.data;
+  },
+
+  async captureLead(payload: CaptureLeadPayload): Promise<CaptureLeadResponse> {
+    const response = await apiClient.post<ApiSuccessResponse<CaptureLeadResponse>>(
+      '/leads/capture',
       payload
     );
     return response.data.data;

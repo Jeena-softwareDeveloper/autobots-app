@@ -17,6 +17,8 @@ import {
 } from '../../native/audioRecorder';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import { useToastStore } from '../../store/toastStore';
+import { useResponsiveScale } from '../../theme/responsive';
+import { useAppTheme } from '../../theme/useAppTheme';
 import { openDeviceSettings } from '../../utils/permissions';
 
 export interface ChatComposerBarProps {
@@ -42,6 +44,8 @@ export function ChatComposerBar({
   placeholder = 'Ask Jeenu'
 }: ChatComposerBarProps): React.JSX.Element {
   const showToast = useToastStore((s) => s.showToast);
+  const { colors, isDark } = useAppTheme();
+  const { rf } = useResponsiveScale();
   const [text, setText] = useState('');
   const [recording, setRecording] = useState(false);
   const [durationMs, setDurationMs] = useState(0);
@@ -132,20 +136,28 @@ export function ChatComposerBar({
   const canSend = hasText && !busy;
 
   return (
-    <View className="bg-[#F8FAFC] px-3.5 pb-0 pt-0.5">
+    <View style={{ backgroundColor: colors.canvas }} className="px-3.5 pb-0 pt-0.5">
       {recording ? (
         <View
-          style={{ borderRadius: 28 }}
-          className="flex-row items-center justify-between border border-[#16A34A] bg-[#ECFDF5] px-4 py-2"
+          style={{
+            borderRadius: 28,
+            backgroundColor: isDark ? '#052E16' : '#ECFDF5',
+            borderColor: '#16A34A'
+          }}
+          className="flex-row items-center justify-between border px-4 py-2"
         >
           <View className="flex-1 flex-row items-center gap-2.5">
             <View className="h-2.5 w-2.5 rounded-full bg-[#16A34A]" />
-            <Text style={{ fontSize: 13.5, fontWeight: '600' }} className="text-[#0F172A]">
+            <Text style={{ fontSize: rf(14), fontWeight: '600', color: colors.textPrimary }}>
               Listening...
             </Text>
             <Text
-              style={{ fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] }}
-              className="text-[#16A34A]"
+              style={{
+                fontSize: rf(13.5),
+                fontWeight: '700',
+                fontVariant: ['tabular-nums'],
+                color: isDark ? '#4ADE80' : '#16A34A'
+              }}
             >
               {formatDurationClock(durationMs)}
             </Text>
@@ -154,11 +166,15 @@ export function ChatComposerBar({
           <View className="flex-row items-center gap-2">
             <Pressable
               onPress={() => void handleCancelVoice()}
-              className="h-9 w-9 items-center justify-center rounded-full border border-[#CBD5E1] bg-white"
+              style={{
+                backgroundColor: colors.surface,
+                borderColor: colors.border
+              }}
+              className="h-9 w-9 items-center justify-center rounded-full border"
               accessibilityRole="button"
               accessibilityLabel="Cancel voice recording"
             >
-              <X size={16} strokeWidth={2.2} color="#475569" />
+              <X size={16} strokeWidth={2.2} color={colors.textSecondary} />
             </Pressable>
             <Pressable
               onPress={() => void handleStopVoice()}
@@ -167,7 +183,7 @@ export function ChatComposerBar({
               accessibilityLabel="Send voice recording"
             >
               <Check size={15} strokeWidth={2.4} color="#FFFFFF" />
-              <Text style={{ fontSize: 12.5, fontWeight: '600' }} className="text-white">
+              <Text style={{ fontSize: rf(13), fontWeight: '600' }} className="text-white">
                 Done
               </Text>
             </Pressable>
@@ -177,13 +193,15 @@ export function ChatComposerBar({
         <View
           style={{
             borderRadius: 28,
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
             shadowColor: '#0F172A',
             shadowOffset: { width: 0, height: 2 },
-            shadowOpacity: 0.05,
+            shadowOpacity: isDark ? 0.2 : 0.05,
             shadowRadius: 8,
             elevation: 2
           }}
-          className="min-h-[52px] flex-row items-center gap-1.5 border border-[#E2E8F0] bg-white py-1.5 pl-2.5 pr-2"
+          className="min-h-[52px] flex-row items-center gap-1.5 border py-1.5 pl-2.5 pr-2"
         >
           <Pressable
             onPress={() => {
@@ -198,19 +216,24 @@ export function ChatComposerBar({
             accessibilityRole="button"
             accessibilityLabel="Open business docs and apps"
           >
-            <Plus size={20} strokeWidth={2} color="#475569" />
+            <Plus size={20} strokeWidth={2} color={colors.textSecondary} />
           </Pressable>
 
           <TextInput
             value={text}
             onChangeText={setText}
             placeholder={placeholder}
-            placeholderTextColor="#64748B"
+            placeholderTextColor={colors.textMuted}
             multiline
             maxLength={500}
             editable={!busy}
-            style={{ fontSize: 14.5, lineHeight: 20, maxHeight: 96 }}
-            className="min-h-[38px] flex-1 py-2 text-[#0F172A]"
+            style={{
+              fontSize: rf(15),
+              lineHeight: rf(21),
+              maxHeight: 96,
+              color: colors.textPrimary
+            }}
+            className="min-h-[38px] flex-1 py-2"
             returnKeyType="send"
             blurOnSubmit
             onSubmitEditing={handleSend}
@@ -227,7 +250,7 @@ export function ChatComposerBar({
               accessibilityRole="button"
               accessibilityLabel="Record voice command or bill"
             >
-              <Mic size={19} strokeWidth={2} color="#475569" />
+              <Mic size={19} strokeWidth={2} color={colors.textSecondary} />
             </Pressable>
 
             {hasText ? (

@@ -5,7 +5,17 @@ import { profileService } from '../services/profileService';
 import { tenantService } from '../services/tenantService';
 import { tokenStorage } from '../services/tokenStorage';
 import type { Profile } from '../types/auth.types';
+import { useThemeStore } from '../theme/themeStore';
 import { useTenantStore } from './tenantStore';
+
+function syncThemeFromProfile(profile: Profile | null | undefined): void {
+  const theme = profile?.preferredTheme;
+  if (theme === 'light' || theme === 'dark' || theme === 'system') {
+    if (useThemeStore.getState().mode !== theme) {
+      useThemeStore.getState().setMode(theme);
+    }
+  }
+}
 
 export type AuthStatus = 'hydrating' | 'unauthenticated' | 'authenticated';
 
@@ -55,6 +65,7 @@ export const useAuthStore = create<AuthState>((set) => {
         ]);
 
         useTenantStore.getState().setTenants(tenants, storedTenantId);
+        syncThemeFromProfile(profile);
         set({
           status: 'authenticated',
           profile
@@ -66,6 +77,7 @@ export const useAuthStore = create<AuthState>((set) => {
 
     setSession: async (tokens, profile) => {
       await tokenStorage.setTokens(tokens.accessToken, tokens.refreshToken);
+      syncThemeFromProfile(profile);
       set({
         status: 'authenticated',
         profile

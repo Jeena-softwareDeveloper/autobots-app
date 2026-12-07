@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   View
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { AuthPreviewCarousel } from '../../components/auth/AuthPreviewCarousel';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
@@ -19,6 +19,7 @@ import { authService } from '../../services/authService';
 import { useAuthStore } from '../../store/authStore';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
+import { rf } from '../../theme/responsive';
 import { useAppTheme } from '../../theme/useAppTheme';
 import type { AuthSessionResult } from '../../types/auth.types';
 import {
@@ -252,8 +253,8 @@ export function LoginScreen({ navigation }: Props): React.JSX.Element {
   const secondaryText = isDark ? colors.textPrimary : '#0F172A';
 
   return (
-    <View style={[styles.screen, { backgroundColor: screenBg }]}>
-      <View style={[styles.topContent, { paddingTop: insets.top + 24 }]}>
+    <SafeAreaView edges={['left', 'right']} style={[styles.screen, { backgroundColor: screenBg }]}>
+      <View style={[styles.topContent, { paddingTop: Math.max(insets.top, 8) + 16 }]}>
         <AuthPreviewCarousel />
       </View>
 
@@ -373,7 +374,7 @@ export function LoginScreen({ navigation }: Props): React.JSX.Element {
           Instant CRM sync · Secured by Jeenora AI
         </Text>
       </View>
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -423,7 +424,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center'
   },
   lastAccountInitials: {
-    fontSize: 12.5,
+    fontSize: rf(13),
     fontWeight: '700',
     color: '#FFFFFF'
   },
@@ -441,7 +442,7 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0'
   },
   providerMiniG: {
-    fontSize: 8.5,
+    fontSize: rf(9),
     fontWeight: '800',
     color: '#0052CC'
   },
@@ -449,11 +450,11 @@ const styles = StyleSheet.create({
     flex: 1
   },
   lastAccountTitle: {
-    fontSize: 14,
+    fontSize: rf(14.5),
     fontWeight: '700'
   },
   lastAccountEmail: {
-    fontSize: 11.5,
+    fontSize: rf(12),
     opacity: 0.78
   },
   googleButton: {
@@ -476,7 +477,7 @@ const styles = StyleSheet.create({
   },
   googleButtonText: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: rf(15.5),
     fontWeight: '600'
   },
   emailButton: {
@@ -490,12 +491,12 @@ const styles = StyleSheet.create({
     gap: 10
   },
   emailButtonText: {
-    fontSize: 15,
+    fontSize: rf(15.5),
     fontWeight: '600'
   },
   footerText: {
     marginTop: 4,
-    fontSize: 11.5,
+    fontSize: rf(12),
     textAlign: 'center'
   }
 });
