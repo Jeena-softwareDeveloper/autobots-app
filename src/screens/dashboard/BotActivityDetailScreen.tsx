@@ -157,7 +157,22 @@ export function BotActivityDetailScreen({
           tone: 'disconnected' as const,
           message: `${title} disconnected. Reconnect to sync live history.`,
           actionLabel: 'Reconnect',
-          onPress: () => navigation.navigate('OAuthConnections')
+          onPress: () => {
+            const focusAppKey =
+              channel === 'whatsapp'
+                ? 'whatsapp'
+                : channel === 'meta_ads'
+                  ? 'meta_ads'
+                  : channel === 'instagram'
+                    ? 'instagram_business'
+                    : channel === 'upi_pay'
+                      ? 'razorpay'
+                      : undefined;
+            navigation.navigate(
+              'Apps',
+              focusAppKey ? { focusAppKey } : undefined
+            );
+          }
         }
       : statusMeta.unified === 'attention'
         ? {

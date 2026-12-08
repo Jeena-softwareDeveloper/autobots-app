@@ -32,15 +32,15 @@ const TEXT_SLIDES = [
 export function AuthPreviewCarousel(): React.JSX.Element {
   const { isDark, colors } = useAppTheme();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const activeIndexRef = useRef(0);
   const [activeIndex, setActiveIndex] = useState(0);
 
   useEffect(() => {
     const timer = setInterval(() => {
-      setActiveIndex((prev) => {
-        const next = (prev + 1) % TEXT_SLIDES.length;
-        scrollRef.current?.scrollTo({ x: next * SLIDE_WIDTH, animated: true });
-        return next;
-      });
+      const next = (activeIndexRef.current + 1) % TEXT_SLIDES.length;
+      activeIndexRef.current = next;
+      setActiveIndex(next);
+      scrollRef.current?.scrollTo({ x: next * SLIDE_WIDTH, animated: true });
     }, AUTO_SCROLL_INTERVAL_MS);
 
     return () => clearInterval(timer);
@@ -50,6 +50,7 @@ export function AuthPreviewCarousel(): React.JSX.Element {
     const offsetX = event.nativeEvent.contentOffset.x;
     const index = Math.round(offsetX / SLIDE_WIDTH);
     if (index >= 0 && index < TEXT_SLIDES.length) {
+      activeIndexRef.current = index;
       setActiveIndex(index);
     }
   };

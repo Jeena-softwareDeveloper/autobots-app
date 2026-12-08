@@ -95,31 +95,7 @@ export function ChatJWallpaper(): React.JSX.Element {
 }
 
 export function ChatEmptyState(_props: ChatEmptyStateProps): React.JSX.Element {
-  const { isDark } = useAppTheme();
-  const badgeBg = isDark ? 'rgba(39, 39, 42, 0.42)' : 'rgba(226, 232, 240, 0.55)';
-  const jColor = isDark ? '#52525B' : '#94A3B8';
-
-  return (
-    <View style={styles.container}>
-      <View
-        style={[
-          styles.centerBadge,
-          { backgroundColor: badgeBg, borderColor: isDark ? '#27272A' : '#E2E8F0' }
-        ]}
-      >
-        <Svg width={34} height={34} viewBox="0 0 32 32" fill="none">
-          <Path
-            d="M10 6 H23 M18 6 V19.5 C18 24.2 14.4 27 9.8 27 C6.6 27 4.5 25 4.5 22"
-            stroke={jColor}
-            strokeWidth={3.4}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <Circle cx={24.5} cy={23.5} r={2.2} fill={isDark ? '#3B82F6' : '#2563EB'} />
-        </Svg>
-      </View>
-    </View>
-  );
+  return <View style={styles.container} />;
 }
 
 const styles = StyleSheet.create({
@@ -135,13 +111,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingBottom: 28
-  },
-  centerBadge: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center'
   }
 });

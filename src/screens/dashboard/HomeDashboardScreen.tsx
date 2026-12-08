@@ -7,7 +7,6 @@ import React, { type ComponentRef, useEffect, useMemo, useRef, useState } from '
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -19,6 +18,8 @@ import { EmailVerifyBanner } from '../../components/auth/EmailVerifyBanner';
 import { ChatComposer, type ComposerQuickAction } from '../../components/chat/ChatComposer';
 import { ChatEmptyState, ChatJWallpaper } from '../../components/chat/ChatEmptyState';
 import { ChatHeader, type ChatHeaderTab } from '../../components/chat/ChatHeader';
+import { FormattedBotMessage } from '../../components/chat/FormattedBotMessage';
+import { BOT_BRAND } from '../../config/brand';
 import { AppsScreen } from '../apps/AppsScreen';
 import {
   SkillActionCard,
@@ -149,6 +150,21 @@ function mapUiWidgetToSkillCard(uiWidget?: JeenuUiWidget | null): SkillCardData 
         topic: uiWidget.data.topic,
         ideas: uiWidget.data.ideas
       };
+    case 'TASK_MENU':
+      return {
+        skill: 'taskMenu',
+        tasks: uiWidget.data.tasks,
+        footerHint: uiWidget.data.footerHint
+      };
+    case 'GUIDED_QUESTIONS':
+      return {
+        skill: 'guidedQuestions',
+        workflowKey: uiWidget.data.workflowKey,
+        title: uiWidget.data.title,
+        subtitle: uiWidget.data.subtitle,
+        submitLabel: uiWidget.data.submitLabel,
+        questions: uiWidget.data.questions
+      };
     default:
       return null;
   }
@@ -163,6 +179,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   const openSidebar = useSidebarStore((s) => s.openSidebar);
   const queuedPrompt = useSidebarStore((s) => s.queuedPrompt);
   const resetChatNonce = useSidebarStore((s) => s.resetChatNonce);
+  const homeTabNonce = useSidebarStore((s) => s.homeTabNonce);
   const clearPrompt = useSidebarStore((s) => s.clearPrompt);
   const simpleMode = useUiPreferencesStore((s) => s.simpleMode);
   const { colors, isDark } = useAppTheme();
@@ -404,6 +421,12 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   }, [resetChatNonce]);
 
   useEffect(() => {
+    if (homeTabNonce > 0) {
+      setHeaderTab('ai');
+    }
+  }, [homeTabNonce]);
+
+  useEffect(() => {
     if (queuedPrompt && !busy) {
       const promptText = queuedPrompt.text;
       clearPrompt();
@@ -418,7 +441,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     if (!isPaidUser) {
       pills.push({
         key: 'try_pro',
-        label: 'Try Jeenora Pro',
+        label: 'Try Testing Pro',
         variant: 'primary',
         iconKind: 'spark',
         onPress: () => navigation.navigate('SubscriptionPlans')
@@ -559,7 +582,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
 
       <KeyboardAvoidingView
         style={styles.flexOne}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="padding"
       >
         <View style={styles.flexOne}>
           <ChatJWallpaper />
@@ -670,18 +693,41 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                       <JeenuAvatar size="sm" />
                     </View>
                     <View style={styles.flexOne}>
-                      <Text
-                        style={[
-                          styles.assistantText,
-                          {
-                            fontSize: rf(15),
-                            lineHeight: rf(22),
-                            color: colors.textPrimary
-                          }
-                        ]}
-                      >
-                        {msg.text}
-                      </Text>
+                      <View style={styles.assistantMetaRow}>
+                        <Text
+                          style={[
+                            styles.assistantName,
+                            { fontSize: rf(14), color: colors.textPrimary }
+                          ]}
+                        >
+                          {BOT_BRAND.name}
+                        </Text>
+                        {businessName ? (
+                          <View
+                            style={[
+                              styles.assistantBizChip,
+                              {
+                                backgroundColor: isDark ? '#27272A' : '#EEF2F6'
+                              }
+                            ]}
+                          >
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.assistantBizText,
+                                { fontSize: rf(11), color: colors.textSecondary }
+                              ]}
+                            >
+                              {businessName}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <FormattedBotMessage
+                        text={msg.text}
+                        hasWidget={Boolean(msg.uiWidget)}
+                        onRunPrompt={(prompt) => void sendChatMessage(prompt)}
+                      />
                       {(() => {
                         const widgetCard = mapUiWidgetToSkillCard(msg.uiWidget);
                         if (!widgetCard) {
@@ -980,6 +1026,24 @@ const styles = StyleSheet.create({
   },
   assistantAvatarCol: {
     paddingTop: 2
+  },
+  assistantMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 4
+  },
+  assistantName: {
+    fontFamily: FONT_FAMILY.bold,
+    fontWeight: '700'
+  },
+  assistantBizChip: {
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2
+  },
+  assistantBizText: {
+    fontFamily: FONT_FAMILY.medium
   },
   assistantText: {
     fontFamily: FONT_FAMILY.regular

@@ -15,6 +15,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LiveBotFlowCard } from '../../components/dashboard/LiveBotFlowCard';
 import { LiveMovementsFeed } from '../../components/dashboard/LiveMovementsFeed';
 import { TodaysPipelineGrid } from '../../components/dashboard/TodaysPipelineGrid';
+import { AppHeader } from '../../components/layout/AppHeader';
 import { HeaderRefreshButton } from '../../components/ui/HeaderRefreshButton';
 import { lightTap } from '../../native/haptics';
 import type {
@@ -22,6 +23,7 @@ import type {
   MainTabParamList
 } from '../../navigation/navigationTypes';
 import { activitiesService } from '../../services/activitiesService';
+import { integrationsService } from '../../services/integrationsService';
 import { useTenantStore } from '../../store/tenantStore';
 import { useResponsiveScale } from '../../theme/responsive';
 import { FONT_FAMILY } from '../../theme/typography';
@@ -46,7 +48,7 @@ type Props = CompositeScreenProps<
 
 export function ActivitiesScreen({ navigation }: Props): React.JSX.Element {
   const insets = useSafeAreaInsets();
-  const { colors, isDark } = useAppTheme();
+  const { colors } = useAppTheme();
   const { rf } = useResponsiveScale();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
 
@@ -63,18 +65,29 @@ export function ActivitiesScreen({ navigation }: Props): React.JSX.Element {
     staleTime: 10000
   });
 
+  const catalogQuery = useQuery({
+    queryKey: ['integrations-catalog', activeTenantId],
+    queryFn: () => integrationsService.listCatalog(),
+    enabled: Boolean(activeTenantId),
+    staleTime: 30000
+  });
+
   const handleNavigateRow = (row: LiveBotFlowItem): void => {
     setFocusedRowKey(row.key);
     if (!row.connected) {
-      const provider =
+      const focusAppKey =
         row.channelKey === 'whatsapp'
-          ? 'WHATSAPP_CLOUD'
-          : row.channelKey === 'meta_ads' || row.channelKey === 'instagram'
-            ? 'META_ADS'
-            : undefined;
+          ? 'whatsapp'
+          : row.channelKey === 'meta_ads'
+            ? 'meta_ads'
+            : row.channelKey === 'instagram'
+              ? 'instagram_business'
+              : row.channelKey === 'upi'
+                ? 'razorpay'
+                : undefined;
       navigation.navigate(
-        'OAuthConnections',
-        provider ? { provider } : undefined
+        'Apps',
+        focusAppKey ? { focusAppKey } : undefined
       );
       return;
     }
@@ -117,66 +130,34 @@ export function ActivitiesScreen({ navigation }: Props): React.JSX.Element {
       style={[styles.screen, { backgroundColor: colors.canvas }]}
     >
       <View
-        style={[
-          styles.headerOuter,
-          {
-            paddingTop: Math.max(insets.top, 8) + 6,
-            backgroundColor: colors.surface,
-            borderBottomColor: colors.border
-          }
-        ]}
+        style={{
+          paddingTop: insets.top,
+          backgroundColor: colors.surface
+        }}
       >
-        <View style={styles.topSwitchRow}>
-          <View
-            style={[
-              styles.modeTabsRow,
-              {
-                backgroundColor: isDark ? '#18181B' : '#F1F5F9',
-                borderColor: colors.border
-              }
-            ]}
-          >
-            <TouchableOpacity
-              activeOpacity={0.8}
+        <AppHeader
+          variant="contextual"
+          title="Live Activities"
+          onBack={() => {
+            if (navigation.canGoBack()) {
+              navigation.goBack();
+            } else {
+              navigation.navigate('HomeTab');
+            }
+          }}
+          rightAction={
+            <HeaderRefreshButton
+              isRefreshing={activitiesQuery.isFetching}
               onPress={() => {
-                lightTap();
-                navigation.navigate('HomeTab');
+                void Promise.all([
+                  activitiesQuery.refetch(),
+                  catalogQuery.refetch()
+                ]);
               }}
-              style={styles.modeTabBtn}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: false }}
-            >
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.modeTabText,
-                  { fontSize: rf(13.5), color: colors.textSecondary }
-                ]}
-              >
-                Chat
-              </Text>
-            </TouchableOpacity>
-
-            <View
-              style={[styles.modeTabBtn, styles.modeTabBtnActive]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: true }}
-            >
-              <Text
-                numberOfLines={1}
-                style={[styles.modeTabText, { fontSize: rf(13.5), color: '#FFFFFF' }]}
-              >
-                Live Activities
-              </Text>
-            </View>
-          </View>
-
-          <HeaderRefreshButton
-            isRefreshing={activitiesQuery.isFetching}
-            onPress={() => void activitiesQuery.refetch()}
-            accessibilityLabel="Refresh live activities"
-          />
-        </View>
+              accessibilityLabel="Refresh live activities"
+            />
+          }
+        />
       </View>
 
       <ScrollView
@@ -246,10 +227,14 @@ export function ActivitiesScreen({ navigation }: Props): React.JSX.Element {
           <>
             <LiveBotFlowCard
               flows={data.flows}
+              connectedApps={(catalogQuery.data ?? []).filter((app) => app.connected)}
               latencyMs={data.latencyMs}
               selectedRowKey={focusedRowKey}
               onSelectRow={handleNavigateRow}
-              onPressStatusBar={() => navigation.navigate('OAuthConnections')}
+              onSelectConnectedApp={(app) =>
+                navigation.navigate('Apps', { focusAppKey: app.appKey })
+              }
+              onPressStatusBar={() => navigation.navigate('Apps')}
             />
 
             <TodaysPipelineGrid
@@ -306,38 +291,6 @@ const styles = StyleSheet.create({
   },
   flexOne: {
     flex: 1
-  },
-  headerOuter: {
-    paddingHorizontal: 14,
-    paddingBottom: 10,
-    borderBottomWidth: 1
-  },
-  topSwitchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8
-  },
-  modeTabsRow: {
-    flex: 1,
-    flexDirection: 'row',
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 3,
-    gap: 4
-  },
-  modeTabBtn: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 10
-  },
-  modeTabBtnActive: {
-    backgroundColor: '#0052CC'
-  },
-  modeTabText: {
-    fontFamily: FONT_FAMILY.semibold
   },
   scrollContent: {
     paddingHorizontal: 16,

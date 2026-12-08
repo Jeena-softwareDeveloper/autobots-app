@@ -4,10 +4,9 @@ import { ArrowLeft, CheckCircle2, ShieldCheck } from 'lucide-react-native';
 import React, { type ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Keyboard,
   KeyboardAvoidingView,
-  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -51,18 +50,6 @@ export function EmailOtpVerifyScreen({
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(30);
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
-
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const subShow = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
-    const subHide = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
-    return () => {
-      subShow.remove();
-      subHide.remove();
-    };
-  }, []);
 
   useEffect(() => {
     if (cooldown <= 0) {
@@ -180,158 +167,164 @@ export function EmailOtpVerifyScreen({
       </View>
 
       <KeyboardAvoidingView
-        style={styles.flexBody}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.flexOne}
+        behavior="padding"
       >
-        <View style={styles.centerContent}>
-          <View style={styles.shieldOuterRing}>
-            <View
-              style={[
-                styles.shieldInnerCard,
-                { backgroundColor: isDark ? colors.elevated : '#FFFFFF' }
-              ]}
-            >
-              <ShieldCheck size={24} strokeWidth={2} color="#15803D" />
-            </View>
-          </View>
-
-          <Text style={[styles.title, { color: titleColor }]}>
-            Enter 6-Digit Code
-          </Text>
-
-          <View style={styles.sentToRow}>
-            <Text style={[styles.subtitle, { color: secondaryColor }]}>Sent to </Text>
-            <Text style={[styles.subtitleEmail, { color: titleColor }]}>{email}</Text>
-            <TouchableOpacity
-              onPress={() => {
-                lightTap();
-                navigation.goBack();
-              }}
-              hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
-              accessibilityRole="button"
-            >
-              <Text style={styles.changeLink}> Change</Text>
-            </TouchableOpacity>
-          </View>
-
-          <Pressable
-            onPress={() => hiddenInputRef.current?.focus()}
-            style={styles.otpContainer}
-            accessibilityRole="button"
-            accessibilityLabel="Enter 6-digit verification code"
-          >
-            <TextInput
-              ref={hiddenInputRef}
-              value={code}
-              onChangeText={(text) => {
-                const digitsOnly = text.replace(/[^0-9]/g, '').slice(0, OTP_LENGTH);
-                setCode(digitsOnly);
-                if (codeError) setCodeError(null);
-              }}
-              keyboardType="number-pad"
-              maxLength={OTP_LENGTH}
-              autoFocus
-              caretHidden
-              style={styles.hiddenInput}
-            />
-
-            <View style={styles.otpBoxesRow}>
-              {OTP_SLOTS.map((slotIndex) => {
-                const digit = code[slotIndex];
-                const isFocused = slotIndex === focusedSlotIndex && code.length < OTP_LENGTH;
-                return (
-                  <View
-                    key={slotIndex}
-                    style={[
-                      styles.otpBox,
-                      {
-                        backgroundColor: surface,
-                        borderColor: codeError
-                          ? '#DC2626'
-                          : isFocused
-                            ? '#0052CC'
-                            : isDark
-                              ? colors.border
-                              : '#CBD5E1',
-                        borderWidth: isFocused ? 2 : 1.2
-                      }
-                    ]}
-                  >
-                    {digit ? (
-                      <Text style={[styles.otpDigit, { color: titleColor }]}>{digit}</Text>
-                    ) : (
-                      <View
-                        style={[
-                          styles.otpPlaceholderDot,
-                          { backgroundColor: isDark ? colors.textMuted : '#94A3B8' }
-                        ]}
-                      />
-                    )}
-                  </View>
-                );
-              })}
-            </View>
-          </Pressable>
-
-          {codeError ? <Text style={styles.errorText}>{codeError}</Text> : null}
-
-          <View style={styles.resendRow}>
-            <Text style={[styles.resendPrompt, { color: secondaryColor }]}>
-              Didn&apos;t get the code?
-            </Text>
-            <TouchableOpacity
-              onPress={() => resendMutation.mutate()}
-              disabled={cooldown > 0 || resendMutation.isPending}
-              accessibilityRole="button"
-            >
-              <Text
+        <ScrollView
+          style={styles.flexOne}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+          overScrollMode="never"
+        >
+          <View style={styles.centerContent}>
+            <View style={styles.shieldOuterRing}>
+              <View
                 style={[
-                  styles.resendAction,
-                  {
-                    color: cooldown > 0 ? titleColor : '#0052CC'
-                  }
+                  styles.shieldInnerCard,
+                  { backgroundColor: isDark ? colors.elevated : '#FFFFFF' }
                 ]}
               >
-                {resendMutation.isPending
-                  ? 'Sending...'
-                  : cooldown > 0
-                    ? `Resend in ${formattedCountdown}`
-                    : 'Resend Code'}
+                <ShieldCheck size={24} strokeWidth={2} color="#15803D" />
+              </View>
+            </View>
+
+            <Text style={[styles.title, { color: titleColor }]}>
+              Enter 6-Digit Code
+            </Text>
+
+            <View style={styles.sentToRow}>
+              <Text style={[styles.subtitle, { color: secondaryColor }]}>Sent to </Text>
+              <Text style={[styles.subtitleEmail, { color: titleColor }]}>{email}</Text>
+              <TouchableOpacity
+                onPress={() => {
+                  lightTap();
+                  navigation.goBack();
+                }}
+                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                accessibilityRole="button"
+              >
+                <Text style={styles.changeLink}> Change</Text>
+              </TouchableOpacity>
+            </View>
+
+            <Pressable
+              onPress={() => hiddenInputRef.current?.focus()}
+              style={styles.otpContainer}
+              accessibilityRole="button"
+              accessibilityLabel="Enter 6-digit verification code"
+            >
+              <TextInput
+                ref={hiddenInputRef}
+                value={code}
+                onChangeText={(text) => {
+                  const digitsOnly = text.replace(/[^0-9]/g, '').slice(0, OTP_LENGTH);
+                  setCode(digitsOnly);
+                  if (codeError) setCodeError(null);
+                }}
+                keyboardType="number-pad"
+                maxLength={OTP_LENGTH}
+                caretHidden
+                style={styles.hiddenInput}
+              />
+
+              <View style={styles.otpBoxesRow}>
+                {OTP_SLOTS.map((slotIndex) => {
+                  const digit = code[slotIndex];
+                  const isFocused = slotIndex === focusedSlotIndex && code.length < OTP_LENGTH;
+                  return (
+                    <View
+                      key={slotIndex}
+                      style={[
+                        styles.otpBox,
+                        {
+                          backgroundColor: surface,
+                          borderColor: codeError
+                            ? '#DC2626'
+                            : isFocused
+                              ? '#0052CC'
+                              : isDark
+                                ? colors.border
+                                : '#CBD5E1',
+                          borderWidth: isFocused ? 2 : 1.2
+                        }
+                      ]}
+                    >
+                      {digit ? (
+                        <Text style={[styles.otpDigit, { color: titleColor }]}>{digit}</Text>
+                      ) : (
+                        <View
+                          style={[
+                            styles.otpPlaceholderDot,
+                            { backgroundColor: isDark ? colors.textMuted : '#94A3B8' }
+                          ]}
+                        />
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
+            </Pressable>
+
+            {codeError ? <Text style={styles.errorText}>{codeError}</Text> : null}
+
+            <View style={styles.resendRow}>
+              <Text style={[styles.resendPrompt, { color: secondaryColor }]}>
+                Didn&apos;t get the code?
               </Text>
+              <TouchableOpacity
+                onPress={() => resendMutation.mutate()}
+                disabled={cooldown > 0 || resendMutation.isPending}
+                accessibilityRole="button"
+              >
+                <Text
+                  style={[
+                    styles.resendAction,
+                    {
+                      color: cooldown > 0 ? titleColor : '#0052CC'
+                    }
+                  ]}
+                >
+                  {resendMutation.isPending
+                    ? 'Sending...'
+                    : cooldown > 0
+                      ? `Resend in ${formattedCountdown}`
+                      : 'Resend Code'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              activeOpacity={0.88}
+              onPress={handleVerify}
+              disabled={verifyMutation.isPending}
+              style={styles.ctaButton}
+              accessibilityRole="button"
+            >
+              {verifyMutation.isPending ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <>
+                  <Text style={styles.ctaButtonText}>Verify &amp; Continue</Text>
+                  <CheckCircle2 size={17} strokeWidth={2.2} color="#FFFFFF" />
+                </>
+              )}
             </TouchableOpacity>
           </View>
 
-          <TouchableOpacity
-            activeOpacity={0.88}
-            onPress={handleVerify}
-            disabled={verifyMutation.isPending}
-            style={styles.ctaButton}
-            accessibilityRole="button"
+          <View
+            style={[
+              styles.bottomFooter,
+              { paddingBottom: Math.max(insets.bottom, 16) + 6 }
+            ]}
           >
-            {verifyMutation.isPending ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <>
-                <Text style={styles.ctaButtonText}>Verify &amp; Continue</Text>
-                <CheckCircle2 size={17} strokeWidth={2.2} color="#FFFFFF" />
-              </>
-            )}
-          </TouchableOpacity>
-        </View>
+            <Text style={[styles.spamHint, { color: secondaryColor }]}>
+              Check spam or promotions if not in inbox
+            </Text>
+          </View>
+        </ScrollView>
       </KeyboardAvoidingView>
-
-      {!keyboardVisible ? (
-        <View
-          style={[
-            styles.bottomFooter,
-            { paddingBottom: Math.max(insets.bottom, 16) + 6 }
-          ]}
-        >
-          <Text style={[styles.spamHint, { color: secondaryColor }]}>
-            Check spam or promotions if not in inbox
-          </Text>
-        </View>
-      ) : null}
     </SafeAreaView>
   );
 }
@@ -380,15 +373,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#15803D'
   },
-  flexBody: {
-    flex: 1,
+  flexOne: {
+    flex: 1
+  },
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: 'space-between'
   },
   centerContent: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 20
+    paddingHorizontal: 20,
+    paddingVertical: 16
   },
   shieldOuterRing: {
     width: 72,
@@ -509,7 +506,8 @@ const styles = StyleSheet.create({
   },
   bottomFooter: {
     alignItems: 'center',
-    paddingHorizontal: 20
+    paddingHorizontal: 20,
+    paddingTop: 12
   },
   spamHint: {
     fontSize: rf(12),

@@ -1,8 +1,9 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Minus, Plus } from 'lucide-react-native';
+import { Link2, Minus, Plus } from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { AppBrandLogo } from '../../components/apps/AppBrandLogo';
 import { AppHeader } from '../../components/layout/AppHeader';
 import { ScreenWrapper } from '../../components/layout/ScreenWrapper';
 import {
@@ -15,22 +16,20 @@ import { Button } from '../../components/ui/Button';
 import { ToggleSwitch } from '../../components/ui/ToggleSwitch';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import type { AppStackParamList } from '../../navigation/navigationTypes';
+import { integrationsService } from '../../services/integrationsService';
 import { tenantService } from '../../services/tenantService';
-import {
-  getTenantLocalSkills,
-  useLocalSkillsStore
-} from '../../store/localSkillsStore';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
 import { useResponsiveScale } from '../../theme/responsive';
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
+import type { IntegrationCatalogItem } from '../../types/integrations.types';
 import type { UpdateBotConfigPayload } from '../../types/tenant.types';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'BotConfig'>;
 
 const REPLY_STYLES = [
-  { value: 'professional_tamil_english', label: 'Tamil + English' },
+  { value: 'auto_match', label: 'Auto (Match User)' },
   { value: 'formal_english', label: 'Formal English' },
   { value: 'friendly_local', label: 'Friendly Local' }
 ] as const;
@@ -39,17 +38,20 @@ export function BotConfigScreen({ navigation }: Props): React.JSX.Element {
   const queryClient = useQueryClient();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
   const showToast = useToastStore((s) => s.showToast);
-  const byTenant = useLocalSkillsStore((s) => s.byTenant);
-  const setTenantSkill = useLocalSkillsStore((s) => s.setTenantSkill);
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
-
-  const localSkills = getTenantLocalSkills(byTenant, activeTenantId);
 
   const configQuery = useQuery({
     queryKey: ['bot-config', activeTenantId],
     queryFn: () => tenantService.getBotConfig(),
     enabled: Boolean(activeTenantId)
+  });
+
+  const catalogQuery = useQuery({
+    queryKey: ['integrations-catalog', activeTenantId],
+    queryFn: () => integrationsService.listCatalog(),
+    enabled: Boolean(activeTenantId),
+    staleTime: 20000
   });
 
   const updateMutation = useMutation({
@@ -74,18 +76,47 @@ export function BotConfigScreen({ navigation }: Props): React.JSX.Element {
     }
   });
 
-  const config = configQuery.data;
-
-  const handleToggleLocalSkill = (
-    key: 'voiceBilling' | 'dailySummary',
-    value: boolean
-  ): void => {
-    if (!activeTenantId) {
-      return;
+  const toggleAppSkillMutation = useMutation({
+    mutationFn: ({ appKey, active }: { appKey: string; active: boolean }) =>
+      integrationsService.setAppActive(appKey, active),
+    onMutate: async ({ appKey, active }) => {
+      await queryClient.cancelQueries({
+        queryKey: ['integrations-catalog', activeTenantId]
+      });
+      const previous = queryClient.getQueryData<IntegrationCatalogItem[]>([
+        'integrations-catalog',
+        activeTenantId
+      ]);
+      if (previous) {
+        queryClient.setQueryData<IntegrationCatalogItem[]>(
+          ['integrations-catalog', activeTenantId],
+          previous.map((item) =>
+            item.appKey === appKey ? { ...item, skillEnabled: active } : item
+          )
+        );
+      }
+      return { previous };
+    },
+    onSuccess: () => {
+      successPulse();
+      void queryClient.invalidateQueries({
+        queryKey: ['activities-live', activeTenantId]
+      });
+    },
+    onError: (error: Error, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(
+          ['integrations-catalog', activeTenantId],
+          context.previous
+        );
+      }
+      errorPulse();
+      showToast({ type: 'error', message: error.message });
     }
-    setTenantSkill(activeTenantId, key, value);
-    successPulse();
-  };
+  });
+
+  const config = configQuery.data;
+  const connectedApps = (catalogQuery.data ?? []).filter((app) => app.connected);
 
   return (
     <ScreenWrapper
@@ -157,53 +188,121 @@ export function BotConfigScreen({ navigation }: Props): React.JSX.Element {
           <View>
             <SettingsSectionLabel label="Skills" />
             <SettingsGroupCard>
-              <ToggleSwitch
-                label="Auto Reply"
-                description="Answer customer messages using your Price List & Info"
-                value={config.aiCloserEnabled}
-                disabled={updateMutation.isPending}
-                onValueChange={(val) =>
-                  updateMutation.mutate({ aiCloserEnabled: val })
-                }
-              />
-              <SettingsDivider />
-              <ToggleSwitch
-                label="Voice Billing"
-                description="Create bills and PDF receipts from spoken voice notes"
-                value={localSkills.voiceBilling}
-                onValueChange={(val) =>
-                  handleToggleLocalSkill('voiceBilling', val)
-                }
-              />
-              <SettingsDivider />
-              <ToggleSwitch
-                label="Payment Reminders"
-                description="Send polite UPI payment reminders before due dates"
-                value={config.autoRecoveryEnabled}
-                disabled={updateMutation.isPending}
-                onValueChange={(val) =>
-                  updateMutation.mutate({ autoRecoveryEnabled: val })
-                }
-              />
-              <SettingsDivider />
-              <ToggleSwitch
-                label="Auto Lead Outreach (WhatsApp)"
-                description="Automatically message new leads on WhatsApp using your Reply Style"
-                value={config.autoOutreachEnabled}
-                disabled={updateMutation.isPending}
-                onValueChange={(val) =>
-                  updateMutation.mutate({ autoOutreachEnabled: val })
-                }
-              />
-              <SettingsDivider />
-              <ToggleSwitch
-                label="Daily Summary"
-                description="Morning snapshot of sales, new leads, and dues"
-                value={localSkills.dailySummary}
-                onValueChange={(val) =>
-                  handleToggleLocalSkill('dailySummary', val)
-                }
-              />
+              {catalogQuery.isLoading ? (
+                [0, 1].map((idx) => (
+                  <React.Fragment key={idx}>
+                    {idx > 0 ? <SettingsDivider /> : null}
+                    <View style={styles.skeletonRow}>
+                      <View style={styles.skeletonText}>
+                        <View
+                          style={[
+                            styles.skeletonTitle,
+                            { backgroundColor: isDark ? '#27272A' : '#E2E8F0' }
+                          ]}
+                        />
+                        <View
+                          style={[
+                            styles.skeletonSub,
+                            { backgroundColor: isDark ? '#18181B' : '#F1F5F9' }
+                          ]}
+                        />
+                      </View>
+                      <View
+                        style={[
+                          styles.skeletonSwitch,
+                          { backgroundColor: isDark ? '#27272A' : '#E2E8F0' }
+                        ]}
+                      />
+                    </View>
+                  </React.Fragment>
+                ))
+              ) : connectedApps.length === 0 ? (
+                <View style={styles.emptySkillsWrap}>
+                  <View
+                    style={[
+                      styles.emptySkillsIcon,
+                      {
+                        backgroundColor: isDark ? '#172554' : '#EFF6FF',
+                        borderColor: isDark ? '#1E3A8A' : '#DBEAFE'
+                      }
+                    ]}
+                  >
+                    <Link2 size={18} strokeWidth={2} color="#0052CC" />
+                  </View>
+                  <Text
+                    style={[
+                      styles.emptySkillsTitle,
+                      { fontSize: rf(14.5), color: colors.textPrimary }
+                    ]}
+                  >
+                    No connected apps yet
+                  </Text>
+                  <Text style={[styles.emptySkillsSub, { fontSize: rf(12.5) }]}>
+                    Connect apps in the Apps tab to turn them on or off here.
+                  </Text>
+                  <Button
+                    label="Connect Apps"
+                    size="md"
+                    onPress={() => navigation.navigate('Apps')}
+                    style={styles.connectAppsBtn}
+                  />
+                </View>
+              ) : (
+                connectedApps.map((app, index) => {
+                  const isActive = app.skillEnabled !== false;
+                  const isToggling =
+                    toggleAppSkillMutation.isPending &&
+                    toggleAppSkillMutation.variables?.appKey === app.appKey;
+                  return (
+                    <React.Fragment key={app.appKey}>
+                      {index > 0 ? <SettingsDivider /> : null}
+                      <View style={styles.appSkillRow}>
+                        <AppBrandLogo
+                          appKey={app.appKey}
+                          category={app.category}
+                          logoUrl={app.logoUrl}
+                          isDark={isDark}
+                          size={22}
+                          boxSize={38}
+                        />
+                        <View style={styles.appSkillTextCol}>
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.appSkillName,
+                              { fontSize: rf(15), color: colors.textPrimary }
+                            ]}
+                          >
+                            {app.displayName}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.appSkillStatus,
+                              {
+                                fontSize: rf(12),
+                                color: isActive ? '#16A34A' : colors.textMuted
+                              }
+                            ]}
+                          >
+                            {isActive ? 'Active' : 'Paused'}
+                          </Text>
+                        </View>
+                        <ToggleSwitch
+                          value={isActive}
+                          disabled={isToggling}
+                          onValueChange={(val) =>
+                            toggleAppSkillMutation.mutate({
+                              appKey: app.appKey,
+                              active: val
+                            })
+                          }
+                        />
+                      </View>
+                    </React.Fragment>
+                  );
+                })
+              )}
             </SettingsGroupCard>
           </View>
 
@@ -415,6 +514,53 @@ const styles = StyleSheet.create({
   },
   retryBtn: {
     marginTop: 6
+  },
+  appSkillRow: {
+    minHeight: 60,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 12
+  },
+  appSkillTextCol: {
+    flex: 1,
+    justifyContent: 'center'
+  },
+  appSkillName: {
+    fontFamily: FONT_FAMILY.semibold
+  },
+  appSkillStatus: {
+    marginTop: 2,
+    fontFamily: FONT_FAMILY.medium
+  },
+  emptySkillsWrap: {
+    padding: 18,
+    alignItems: 'center',
+    gap: 8
+  },
+  emptySkillsIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  emptySkillsTitle: {
+    fontFamily: FONT_FAMILY.bold,
+    textAlign: 'center'
+  },
+  emptySkillsSub: {
+    fontFamily: FONT_FAMILY.regular,
+    color: '#64748B',
+    textAlign: 'center'
+  },
+  connectAppsBtn: {
+    marginTop: 4,
+    minHeight: 40,
+    paddingHorizontal: 18
   },
   ruleBlock: {
     padding: 14,

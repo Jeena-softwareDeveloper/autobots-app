@@ -1,11 +1,9 @@
 import {
   ArrowLeftRight,
   Bot,
-  Camera,
   ChevronRight,
   IndianRupee,
-  Infinity as InfinityIcon,
-  MessageCircle
+  Link2
 } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -31,14 +29,19 @@ import type {
   BotFlowRowKey,
   LiveBotFlowItem
 } from '../../types/activities.types';
+import type { IntegrationCatalogItem } from '../../types/integrations.types';
 import { formatPaiseToInr } from '../../utils/currency';
+import { AppBrandLogo } from '../apps/AppBrandLogo';
+import { Button } from '../ui/Button';
 import { JeenuAvatar } from '../ui/JeenuAvatar';
 
 export interface LiveBotFlowCardProps {
   flows: LiveBotFlowItem[];
+  connectedApps?: IntegrationCatalogItem[];
   latencyMs: number;
   selectedRowKey?: BotFlowRowKey;
   onSelectRow?: (row: LiveBotFlowItem) => void;
+  onSelectConnectedApp?: (app: IntegrationCatalogItem) => void;
   onPressStatusBar?: () => void;
 }
 
@@ -73,16 +76,19 @@ function getChannelBadgePalette(channelKey: BotFlowChannelKey, isDark: boolean) 
   }
 }
 
-function renderIntegrationIcon(channelKey: BotFlowChannelKey, color: string): React.JSX.Element {
+function mapFlowChannelToAppKey(channelKey: BotFlowChannelKey): {
+  appKey: string;
+  category: IntegrationCatalogItem['category'];
+} | null {
   switch (channelKey) {
     case 'meta_ads':
-      return <InfinityIcon size={14} strokeWidth={2.2} color={color} />;
+      return { appKey: 'meta_ads', category: 'MARKETING' };
     case 'whatsapp':
-      return <MessageCircle size={14} strokeWidth={2.1} color={color} />;
+      return { appKey: 'whatsapp', category: 'COMMUNICATION' };
     case 'instagram':
-      return <Camera size={14} strokeWidth={2.1} color={color} />;
+      return { appKey: 'instagram_business', category: 'MARKETING' };
     case 'upi':
-      return <IndianRupee size={14} strokeWidth={2.2} color={color} />;
+      return null;
   }
 }
 
@@ -222,17 +228,31 @@ function AnimatedBotTrack({
 
 export function LiveBotFlowCard({
   flows,
+  connectedApps = [],
   latencyMs,
   selectedRowKey,
   onSelectRow,
+  onSelectConnectedApp,
   onPressStatusBar
 }: LiveBotFlowCardProps): React.JSX.Element {
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
 
-  const connectedCount = flows.filter((item) => item.connected).length;
-  const fallbackFocusKey =
-    flows.find((item) => item.connected)?.key ?? flows[0]?.key;
+  const connectedFlows = flows.filter((item) => item.connected);
+  const coveredFlowAppKeys = new Set(
+    connectedFlows
+      .map((row) => mapFlowChannelToAppKey(row.channelKey)?.appKey)
+      .filter((key): key is string => Boolean(key))
+  );
+
+  const extraConnectedApps = connectedApps.filter((app) => {
+    if (!app.connected) return false;
+    const normalized = app.appKey.trim().toLowerCase().replace(/-/g, '_');
+    return !coveredFlowAppKeys.has(normalized);
+  });
+
+  const totalConnectedCount = connectedFlows.length + extraConnectedApps.length;
+  const fallbackFocusKey = connectedFlows[0]?.key;
   const effectiveFocusKey = selectedRowKey ?? fallbackFocusKey;
 
   return (
@@ -265,129 +285,267 @@ export function LiveBotFlowCard({
           }
         ]}
       >
-        {flows.map((row, index) => {
-          const isFocused = row.key === effectiveFocusKey;
-          const palette = getChannelBadgePalette(row.channelKey, isDark);
-          const runtime = getRowRuntimeState(row, isDark);
-
-          return (
-            <View key={row.key}>
-              <TouchableOpacity
-                activeOpacity={0.78}
-                onPress={() => {
-                  lightTap();
-                  onSelectRow?.(row);
-                }}
+        {totalConnectedCount === 0 ? (
+          <View style={styles.emptyConnectedWrap}>
+            <View
+              style={[
+                styles.emptyIconCircle,
+                {
+                  backgroundColor: isDark ? '#172554' : '#EFF6FF',
+                  borderColor: isDark ? '#1E3A8A' : '#DBEAFE'
+                }
+              ]}
+            >
+              <Link2 size={18} strokeWidth={2} color="#2563EB" />
+            </View>
+            <View style={styles.emptyCopyCol}>
+              <Text
                 style={[
-                  styles.flowRowCard,
-                  {
-                    backgroundColor: isDark ? colors.elevated : '#FFFFFF',
-                    borderColor: !row.connected
-                      ? isDark
-                        ? '#7F1D1D'
-                        : '#FECACA'
-                      : isFocused
-                        ? '#0052CC'
-                        : colors.border,
-                    borderWidth: isFocused && row.connected ? 1.5 : 1
-                  }
+                  styles.emptyTitle,
+                  { fontSize: rf(14), color: colors.textPrimary }
                 ]}
-                accessibilityRole="button"
-                accessibilityLabel={`${row.botName} ${row.taskName} to ${row.integrationLabel}`}
               >
-                <View style={styles.leftColumn}>
-                  <View
-                    style={[
-                      styles.botSquareTile,
-                      { backgroundColor: palette.botTileBg }
-                    ]}
-                  >
-                    <JeenuAvatar size="sm" isActive={runtime.active} />
-                  </View>
-                  <View style={styles.leftTextCol}>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.botLabel,
-                        { fontSize: rf(12.5), color: colors.textPrimary }
-                      ]}
-                    >
-                      {row.botName}
-                    </Text>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.taskLabel,
-                        { fontSize: rf(11), color: colors.textMuted }
-                      ]}
-                    >
-                      {formatFlowTaskName(row.taskName)}
-                    </Text>
-                  </View>
-                </View>
+                No apps connected yet
+              </Text>
+              <Text
+                style={[
+                  styles.emptySubtitle,
+                  { fontSize: rf(12), color: colors.textSecondary }
+                ]}
+              >
+                Connect an app to see live bot sync here.
+              </Text>
+            </View>
+            <Button
+              label="Connect Apps"
+              size="md"
+              onPress={() => onPressStatusBar?.()}
+              style={styles.emptyConnectBtn}
+            />
+          </View>
+        ) : (
+          <>
+            {connectedFlows.map((row, index) => {
+              const isFocused = row.key === effectiveFocusKey;
+              const palette = getChannelBadgePalette(row.channelKey, isDark);
+              const runtime = getRowRuntimeState(row, isDark);
+              const logoInfo = mapFlowChannelToAppKey(row.channelKey);
 
-                <AnimatedBotTrack
-                  wireColor={runtime.wireColor}
-                  active={runtime.active}
-                  delayMs={index * 240}
-                />
-
-                <View style={styles.rightColumn}>
-                  <View style={styles.rightTextCol}>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.integrationName,
-                        { fontSize: rf(12), color: colors.textPrimary }
-                      ]}
-                    >
-                      {row.integrationLabel}
-                    </Text>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.metricText,
-                        {
-                          fontSize: rf(11.5),
-                          color: runtime.statusColor
-                        }
-                      ]}
-                    >
-                      {runtime.statusText}
-                    </Text>
-                  </View>
-                  <View
+              return (
+                <View key={row.key}>
+                  <TouchableOpacity
+                    activeOpacity={0.78}
+                    onPress={() => {
+                      lightTap();
+                      onSelectRow?.(row);
+                    }}
                     style={[
-                      styles.integrationBadge,
+                      styles.flowRowCard,
                       {
-                        backgroundColor: !row.connected
-                          ? isDark
-                            ? '#2D1215'
-                            : '#FEF2F2'
-                          : palette.bg,
-                        borderColor: !row.connected
-                          ? isDark
-                            ? '#7F1D1D'
-                            : '#FECACA'
-                          : colors.border
+                        backgroundColor: isDark ? colors.elevated : '#FFFFFF',
+                        borderColor: isFocused ? '#0052CC' : colors.border,
+                        borderWidth: isFocused ? 1.5 : 1
                       }
                     ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${row.botName} ${row.taskName} to ${row.integrationLabel}`}
                   >
-                    {renderIntegrationIcon(
-                      row.channelKey,
-                      !row.connected ? runtime.statusColor : palette.iconColor
-                    )}
-                  </View>
-                  <ChevronRight
-                    size={14}
-                    strokeWidth={2}
-                    color={colors.textMuted}
-                  />
+                    <View style={styles.leftColumn}>
+                      <View
+                        style={[
+                          styles.botSquareTile,
+                          { backgroundColor: palette.botTileBg }
+                        ]}
+                      >
+                        <JeenuAvatar size="sm" isActive={runtime.active} />
+                      </View>
+                      <View style={styles.leftTextCol}>
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.botLabel,
+                            { fontSize: rf(12.5), color: colors.textPrimary }
+                          ]}
+                        >
+                          {row.botName}
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.taskLabel,
+                            { fontSize: rf(11), color: colors.textMuted }
+                          ]}
+                        >
+                          {formatFlowTaskName(row.taskName)}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <AnimatedBotTrack
+                      wireColor={runtime.wireColor}
+                      active={runtime.active}
+                      delayMs={index * 240}
+                    />
+
+                    <View style={styles.rightColumn}>
+                      <View style={styles.rightTextCol}>
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.integrationName,
+                            { fontSize: rf(12), color: colors.textPrimary }
+                          ]}
+                        >
+                          {row.integrationLabel}
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.metricText,
+                            {
+                              fontSize: rf(11.5),
+                              color: runtime.statusColor
+                            }
+                          ]}
+                        >
+                          {runtime.statusText}
+                        </Text>
+                      </View>
+                      {logoInfo ? (
+                        <AppBrandLogo
+                          appKey={logoInfo.appKey}
+                          category={logoInfo.category}
+                          isDark={isDark}
+                          size={18}
+                          boxSize={30}
+                        />
+                      ) : (
+                        <View
+                          style={[
+                            styles.integrationBadge,
+                            {
+                              backgroundColor: palette.bg,
+                              borderColor: colors.border
+                            }
+                          ]}
+                        >
+                          <IndianRupee
+                            size={14}
+                            strokeWidth={2.2}
+                            color={palette.iconColor}
+                          />
+                        </View>
+                      )}
+                      <ChevronRight
+                        size={14}
+                        strokeWidth={2}
+                        color={colors.textMuted}
+                      />
+                    </View>
+                  </TouchableOpacity>
                 </View>
-              </TouchableOpacity>
-            </View>
-          );
-        })}
+              );
+            })}
+
+            {extraConnectedApps.map((app, index) => (
+              <View key={app.appKey}>
+                <TouchableOpacity
+                  activeOpacity={0.78}
+                  onPress={() => {
+                    lightTap();
+                    onSelectConnectedApp?.(app);
+                  }}
+                  style={[
+                    styles.flowRowCard,
+                    {
+                      backgroundColor: isDark ? colors.elevated : '#FFFFFF',
+                      borderColor: colors.border,
+                      borderWidth: 1
+                    }
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${app.displayName} connected`}
+                >
+                  <View style={styles.leftColumn}>
+                    <View
+                      style={[
+                        styles.botSquareTile,
+                        { backgroundColor: isDark ? '#052E16' : '#ECFDF5' }
+                      ]}
+                    >
+                      <JeenuAvatar size="sm" isActive />
+                    </View>
+                    <View style={styles.leftTextCol}>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.botLabel,
+                          { fontSize: rf(12.5), color: colors.textPrimary }
+                        ]}
+                      >
+                        Jeenu AI
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.taskLabel,
+                          { fontSize: rf(11), color: colors.textMuted }
+                        ]}
+                      >
+                        App Sync
+                      </Text>
+                    </View>
+                  </View>
+
+                  <AnimatedBotTrack
+                    wireColor="#16A34A"
+                    active
+                    delayMs={(connectedFlows.length + index) * 240}
+                  />
+
+                  <View style={styles.rightColumn}>
+                    <View style={styles.rightTextCol}>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.integrationName,
+                          { fontSize: rf(12), color: colors.textPrimary }
+                        ]}
+                      >
+                        {app.displayName}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.metricText,
+                          {
+                            fontSize: rf(11.5),
+                            color: '#16A34A'
+                          }
+                        ]}
+                      >
+                        Connected
+                      </Text>
+                    </View>
+                    <AppBrandLogo
+                      appKey={app.appKey}
+                      category={app.category}
+                      logoUrl={app.logoUrl}
+                      isDark={isDark}
+                      size={18}
+                      boxSize={30}
+                    />
+                    <ChevronRight
+                      size={14}
+                      strokeWidth={2}
+                      color={colors.textMuted}
+                    />
+                  </View>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </>
+        )}
 
         <TouchableOpacity
           activeOpacity={0.82}
@@ -408,7 +566,7 @@ export function LiveBotFlowCard({
             <ArrowLeftRight
               size={14}
               strokeWidth={2.1}
-              color={connectedCount > 0 ? '#16A34A' : colors.textSecondary}
+              color={totalConnectedCount > 0 ? '#16A34A' : colors.textSecondary}
             />
             <Text
               numberOfLines={1}
@@ -417,9 +575,9 @@ export function LiveBotFlowCard({
                 { fontSize: rf(12), color: colors.textSecondary }
               ]}
             >
-              {connectedCount > 0
-                ? `Jeenu AI synced ${connectedCount} active channel${connectedCount > 1 ? 's' : ''}`
-                : 'Connect Meta, WhatsApp, or UPI to sync live'}
+              {totalConnectedCount > 0
+                ? `Synced ${totalConnectedCount} connected app${totalConnectedCount > 1 ? 's' : ''}`
+                : 'Connect apps to sync live'}
             </Text>
           </View>
 
@@ -583,5 +741,36 @@ const styles = StyleSheet.create({
   latencyText: {
     fontFamily: FONT_FAMILY.semibold,
     fontVariant: ['tabular-nums']
+  },
+  emptyConnectedWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 10,
+    gap: 10
+  },
+  emptyIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  emptyCopyCol: {
+    alignItems: 'center',
+    gap: 3
+  },
+  emptyTitle: {
+    fontFamily: FONT_FAMILY.semibold,
+    textAlign: 'center'
+  },
+  emptySubtitle: {
+    fontFamily: FONT_FAMILY.regular,
+    textAlign: 'center'
+  },
+  emptyConnectBtn: {
+    minHeight: 40,
+    paddingHorizontal: 18
   }
 });

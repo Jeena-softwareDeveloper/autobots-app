@@ -61,7 +61,14 @@ function AmplitudeBar({
     height: height.value
   }));
 
-  return <Animated.View style={barStyle} className="w-1 rounded-full bg-primary" />;
+  return (
+    <Animated.View
+      style={[
+        { width: 4, borderRadius: 9999, backgroundColor: COLORS.primary },
+        barStyle
+      ]}
+    />
+  );
 }
 
 function formatDuration(ms: number): string {

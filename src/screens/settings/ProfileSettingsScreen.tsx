@@ -13,24 +13,19 @@ import {
   CreditCard,
   Edit3,
   IndianRupee,
-  Languages,
   Link2,
   LogOut,
-  Monitor,
-  Moon,
-  Sparkles,
-  Sun
+  Sparkles
 } from 'lucide-react-native';
-import React, { useMemo, useState } from 'react';
-import { StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import React, { useState } from 'react';
+import { ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { EmailVerifyBanner } from '../../components/auth/EmailVerifyBanner';
 import { ScreenWrapper } from '../../components/layout/ScreenWrapper';
 import {
   SETTINGS_BLUE,
   SettingsDivider,
   SettingsGroupCard,
-  SettingsNavRow,
-  SettingsSectionLabel
+  SettingsNavRow
 } from '../../components/settings/SettingsPrimitives';
 import { UpiSetupModal } from '../../components/settings/UpiSetupModal';
 import { WorkspaceSwitcherSheet } from '../../components/settings/WorkspaceSwitcherSheet';
@@ -42,19 +37,15 @@ import type {
   AppStackParamList,
   MainTabParamList
 } from '../../navigation/navigationTypes';
-import { integrationsService } from '../../services/integrationsService';
-import { profileService } from '../../services/profileService';
 import { tenantService } from '../../services/tenantService';
 import { useAuthStore } from '../../store/authStore';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
 import { useUiPreferencesStore } from '../../store/uiPreferencesStore';
 import { useResponsiveScale } from '../../theme/responsive';
-import type { ThemeMode } from '../../theme/themePalette';
 import { CARD_ELEVATION, DESIGN_TOKENS } from '../../theme/tokens';
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
-import type { PreferredLanguage } from '../../types/auth.types';
 
 type StackProfileProps = NativeStackScreenProps<
   AppStackParamList,
@@ -65,40 +56,6 @@ type TabProfileProps = CompositeScreenProps<
   NativeStackScreenProps<AppStackParamList>
 >;
 type Props = StackProfileProps | TabProfileProps;
-
-const THEME_OPTIONS: Array<{ value: ThemeMode; label: string }> = [
-  { value: 'system', label: 'System' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' }
-];
-
-type ReplyLanguagePreset = 'tanglish' | 'ta' | 'en';
-
-const REPLY_LANGUAGE_PRESETS: Array<{
-  key: ReplyLanguagePreset;
-  label: string;
-  preferredLanguage: PreferredLanguage;
-  aiSystemTone: string;
-}> = [
-  {
-    key: 'tanglish',
-    label: 'Tamil + English',
-    preferredLanguage: 'ta',
-    aiSystemTone: 'professional_tamil_english'
-  },
-  {
-    key: 'ta',
-    label: 'Tamil',
-    preferredLanguage: 'ta',
-    aiSystemTone: 'friendly_local'
-  },
-  {
-    key: 'en',
-    label: 'English',
-    preferredLanguage: 'en',
-    aiSystemTone: 'formal_english'
-  }
-];
 
 function getInitials(name?: string | null): string {
   const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
@@ -116,7 +73,6 @@ export function ProfileSettingsScreen({ route }: Props): React.JSX.Element {
   const appNav = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const queryClient = useQueryClient();
   const profile = useAuthStore((s) => s.profile);
-  const updateProfile = useAuthStore((s) => s.updateProfile);
   const signOut = useAuthStore((s) => s.signOut);
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
   const activeTenant = useTenantStore((s) => s.activeTenant);
@@ -124,7 +80,7 @@ export function ProfileSettingsScreen({ route }: Props): React.JSX.Element {
   const showToast = useToastStore((s) => s.showToast);
   const simpleMode = useUiPreferencesStore((s) => s.simpleMode);
   const setSimpleMode = useUiPreferencesStore((s) => s.setSimpleMode);
-  const { colors, isDark, mode: themeMode, setMode: setThemeMode } = useAppTheme();
+  const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -138,63 +94,15 @@ export function ProfileSettingsScreen({ route }: Props): React.JSX.Element {
   );
   const [editCity, setEditCity] = useState(activeTenant?.city ?? '');
   const [editGstin, setEditGstin] = useState(activeTenant?.gstin ?? '');
-
-  const catalogQuery = useQuery({
-    queryKey: ['integrations-catalog', activeTenantId],
-    queryFn: () => integrationsService.listCatalog(),
-    enabled: Boolean(activeTenantId),
-    staleTime: 15000
-  });
+  const [editBusinessDetails, setEditBusinessDetails] = useState(
+    activeTenant?.businessDetails ?? ''
+  );
 
   const upiQuery = useQuery({
     queryKey: ['upi-config', activeTenantId],
     queryFn: () => tenantService.getUpiConfig(),
     enabled: Boolean(activeTenantId),
     staleTime: 15000
-  });
-
-  const botConfigQuery = useQuery({
-    queryKey: ['bot-config', activeTenantId],
-    queryFn: () => tenantService.getBotConfig(),
-    enabled: Boolean(activeTenantId),
-    staleTime: 15000
-  });
-
-  const connectedAppsCount = useMemo(() => {
-    const apps = catalogQuery.data ?? [];
-    return apps.filter((item) => item.connected).length;
-  }, [catalogQuery.data]);
-  const totalAppsCount = (catalogQuery.data ?? []).length;
-
-  const activeLanguagePreset: ReplyLanguagePreset = useMemo(() => {
-    const tone = botConfigQuery.data?.aiSystemTone;
-    if (tone === 'formal_english' || (profile?.preferredLanguage === 'en' && !tone)) {
-      return 'en';
-    }
-    if (tone === 'friendly_local') {
-      return 'ta';
-    }
-    return 'tanglish';
-  }, [botConfigQuery.data?.aiSystemTone, profile?.preferredLanguage]);
-
-  const replyLanguageMutation = useMutation({
-    mutationFn: async (preset: (typeof REPLY_LANGUAGE_PRESETS)[number]) => {
-      const [updatedProfile, updatedBot] = await Promise.all([
-        profileService.updateMe({ preferredLanguage: preset.preferredLanguage }),
-        tenantService.updateBotConfig({ aiSystemTone: preset.aiSystemTone })
-      ]);
-      return { updatedProfile, updatedBot };
-    },
-    onSuccess: ({ updatedProfile, updatedBot }) => {
-      successPulse();
-      updateProfile(updatedProfile);
-      queryClient.setQueryData(['bot-config', activeTenantId], updatedBot);
-      showToast({ type: 'success', message: 'AI reply language updated' });
-    },
-    onError: (error: Error) => {
-      errorPulse();
-      showToast({ type: 'error', message: error.message });
-    }
   });
 
   const saveBusinessMutation = useMutation({
@@ -207,9 +115,10 @@ export function ProfileSettingsScreen({ route }: Props): React.JSX.Element {
       await tenantService.completeOnboarding({
         businessName: trimmedName,
         industry: trimmedCategory,
+        businessDetails: editBusinessDetails.trim() || undefined,
         city: editCity.trim() || undefined,
         gstin: editGstin.trim() || undefined,
-        preferredLanguage: profile?.preferredLanguage ?? 'ta',
+        preferredLanguage: profile?.preferredLanguage ?? 'auto',
         currencyCode: activeTenant?.currencyCode ?? 'INR'
       });
       return tenantService.getMyTenants();
@@ -217,8 +126,11 @@ export function ProfileSettingsScreen({ route }: Props): React.JSX.Element {
     onSuccess: (tenants) => {
       successPulse();
       setTenants(tenants);
+      queryClient.invalidateQueries({ queryKey: ['bot-config', activeTenantId] });
+      queryClient.invalidateQueries({ queryKey: ['integrations-catalog', activeTenantId] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-summary', activeTenantId] });
       setEditBusinessOpen(false);
-      showToast({ type: 'success', message: 'Business profile updated' });
+      showToast({ type: 'success', message: 'Business profile & shop skills updated' });
     },
     onError: (error: Error) => {
       errorPulse();
@@ -232,23 +144,12 @@ export function ProfileSettingsScreen({ route }: Props): React.JSX.Element {
     setEditCategory(activeTenant?.businessCategory ?? '');
     setEditCity(activeTenant?.city ?? '');
     setEditGstin(activeTenant?.gstin ?? '');
+    setEditBusinessDetails(activeTenant?.businessDetails ?? '');
     setEditBusinessOpen(true);
   };
 
-  const planBadgeLabel =
-    activeTenant?.planStatus === 'ACTIVE'
-      ? 'Pro Active'
-      : activeTenant?.planStatus === 'SUSPENDED'
-        ? 'Plan Expired'
-        : 'Trial Plan';
-
   const locationSummary =
     [activeTenant?.city, activeTenant?.state].filter(Boolean).join(', ') || 'India';
-  const upiSubtitle = upiQuery.data?.upiId
-    ? `UPI: ${upiQuery.data.upiId}${activeTenant?.gstin ? ` · GSTIN ${activeTenant.gstin}` : ''}`
-    : activeTenant?.gstin
-      ? `GSTIN ${activeTenant.gstin} · Tap to add Direct UPI ID`
-      : 'Configure Direct UPI ID & GSTIN for bills';
 
   return (
     <ScreenWrapper
@@ -348,6 +249,14 @@ export function ProfileSettingsScreen({ route }: Props): React.JSX.Element {
             >
               {activeTenant?.businessCategory ?? 'Local Business'} • {locationSummary}
             </Text>
+            {activeTenant?.businessDetails ? (
+              <Text
+                numberOfLines={2}
+                style={[styles.heroDetails, { fontSize: rf(12), color: colors.textMuted }]}
+              >
+                {activeTenant.businessDetails}
+              </Text>
+            ) : null}
           </View>
 
           <TouchableOpacity
@@ -370,277 +279,119 @@ export function ProfileSettingsScreen({ route }: Props): React.JSX.Element {
         </View>
       </View>
 
-      <View>
-        <SettingsSectionLabel label="Payments & Knowledge" />
-        <SettingsGroupCard>
-          <SettingsNavRow
-            title="GSTIN & Direct UPI ID"
-            subtitle={upiSubtitle}
-            icon={
-              <IndianRupee
-                size={18}
-                strokeWidth={2}
-                color={isDark ? '#4ADE80' : '#16A34A'}
-              />
-            }
-            iconBackground={isDark ? '#052E16' : DESIGN_TOKENS.statusActiveBg}
-            onPress={() => setUpiModalOpen(true)}
-          />
-          <SettingsDivider />
-          <SettingsNavRow
-            title="AI Knowledge Base & Price List"
-            subtitle="Upload price lists, PDFs, photos or notes"
-            icon={
-              <BookOpen
-                size={18}
-                strokeWidth={2}
-                color={isDark ? '#FBBF24' : '#D97706'}
-              />
-            }
-            iconBackground={isDark ? '#451A03' : DESIGN_TOKENS.statusPendingBg}
-            onPress={() => appNav.navigate('KnowledgeBase')}
-          />
-          <SettingsDivider />
-          <SettingsNavRow
-            title="Connected Apps"
-            subtitle={
-              totalAppsCount > 0
-                ? `${connectedAppsCount} of ${totalAppsCount} connected · Meta, WhatsApp & CRM`
-                : 'Meta, WhatsApp, Google, Shopify & CRM'
-            }
-            icon={
-              <Link2
-                size={18}
-                strokeWidth={2}
-                color={isDark ? '#93C5FD' : SETTINGS_BLUE}
-              />
-            }
-            iconBackground={isDark ? '#172554' : DESIGN_TOKENS.softIndigo}
-            onPress={() => appNav.navigate('Apps')}
-          />
-        </SettingsGroupCard>
-      </View>
-
-      <View>
-        <SettingsSectionLabel label="AI Reply Language" />
-        <SettingsGroupCard style={styles.appearanceCard}>
-          <View style={styles.langHeaderRow}>
-            <Languages size={16} strokeWidth={2} color={SETTINGS_BLUE} />
-            <Text
-              style={[
-                styles.appearanceTitle,
-                { fontSize: rf(14.5), color: colors.textPrimary }
-              ]}
-            >
-              WhatsApp &amp; Jeenu Reply Language
-            </Text>
-          </View>
-          <View
-            style={[
-              styles.segmentedTrack,
-              {
-                backgroundColor: isDark ? '#18181B' : DESIGN_TOKENS.canvas,
-                borderColor: colors.border
-              }
-            ]}
-          >
-            {REPLY_LANGUAGE_PRESETS.map((preset) => {
-              const active = activeLanguagePreset === preset.key;
-              return (
-                <TouchableOpacity
-                  key={preset.key}
-                  activeOpacity={0.8}
-                  disabled={replyLanguageMutation.isPending}
-                  onPress={() => {
-                    lightTap();
-                    replyLanguageMutation.mutate(preset);
-                  }}
-                  style={[
-                    styles.segmentPill,
-                    active ? styles.segmentPillActive : undefined
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                >
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.segmentLabel,
-                      {
-                        fontSize: rf(12.2),
-                        color: active ? '#FFFFFF' : colors.textSecondary
-                      }
-                    ]}
-                  >
-                    {preset.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </SettingsGroupCard>
-      </View>
-
-      <View>
-        <SettingsSectionLabel label="Subscription & Automation" />
-        <SettingsGroupCard>
-          <SettingsNavRow
-            title="Active Plan"
-            subtitle={`${planBadgeLabel} · Monthly usage & upgrades`}
-            icon={
-              <CreditCard
-                size={18}
-                strokeWidth={2}
-                color={isDark ? '#60A5FA' : SETTINGS_BLUE}
-              />
-            }
-            iconBackground={isDark ? '#1E293B' : DESIGN_TOKENS.softIndigo}
-            onPress={() => appNav.navigate('SubscriptionPlans')}
-          />
-          <SettingsDivider />
-          <SettingsNavRow
-            title="Switch Business Workspace"
-            subtitle={`Current: ${activeTenant?.businessName ?? 'Select workspace'}`}
-            icon={
-              <ArrowLeftRight
-                size={18}
-                strokeWidth={2}
-                color={isDark ? '#93C5FD' : SETTINGS_BLUE}
-              />
-            }
-            iconBackground={isDark ? '#1E293B' : DESIGN_TOKENS.softIndigo}
-            onPress={() => setSwitcherOpen(true)}
-          />
-          <SettingsDivider />
-          <SettingsNavRow
-            title="AI Assistant & Skills"
-            subtitle="Auto-reply rules, lead qualifier & billing bots"
-            icon={
-              <Bot
-                size={18}
-                strokeWidth={2}
-                color={isDark ? '#A78BFA' : '#7C3AED'}
-              />
-            }
-            iconBackground={isDark ? '#2E1065' : '#F5F3FF'}
-            onPress={() => appNav.navigate('BotConfig')}
-          />
-          <SettingsDivider />
-          <SettingsNavRow
-            title="Custom AI Playbooks"
-            subtitle="Catalog rules & business instructions"
-            icon={
-              <Sparkles
-                size={18}
-                strokeWidth={2}
-                color={isDark ? '#93C5FD' : SETTINGS_BLUE}
-              />
-            }
-            iconBackground={isDark ? '#172554' : DESIGN_TOKENS.softIndigo}
-            onPress={() => appNav.navigate('TenantSkills')}
-          />
-        </SettingsGroupCard>
-      </View>
-
-      <View>
-        <SettingsSectionLabel label="Preferences" />
-        <SettingsGroupCard style={styles.appearanceCard}>
-          <View style={styles.appearanceHeader}>
-            <Text
-              style={[
-                styles.appearanceTitle,
-                { fontSize: rf(15), color: colors.textPrimary }
-              ]}
-            >
-              Appearance
-            </Text>
-            <Text
-              numberOfLines={2}
-              style={[styles.appearanceSub, { fontSize: rf(12.5) }]}
-            >
-              Choose System, Light, or Dark mode
-            </Text>
-          </View>
-
-          <View
-            style={[
-              styles.segmentedTrack,
-              {
-                backgroundColor: isDark ? '#18181B' : DESIGN_TOKENS.canvas,
-                borderColor: colors.border
-              }
-            ]}
-          >
-            {THEME_OPTIONS.map((option) => {
-              const active = themeMode === option.value;
-              const iconColor = active ? '#FFFFFF' : colors.textSecondary;
-              return (
-                <TouchableOpacity
-                  key={option.value}
-                  activeOpacity={0.8}
-                  onPress={() => {
-                    lightTap();
-                    setThemeMode(option.value);
-                  }}
-                  style={[
-                    styles.segmentPill,
-                    active ? styles.segmentPillActive : undefined
-                  ]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                >
-                  {option.value === 'system' ? (
-                    <Monitor size={14} strokeWidth={2.1} color={iconColor} />
-                  ) : option.value === 'light' ? (
-                    <Sun size={14} strokeWidth={2.1} color={iconColor} />
-                  ) : (
-                    <Moon size={14} strokeWidth={2.1} color={iconColor} />
-                  )}
-                  <Text
-                    style={[
-                      styles.segmentLabel,
-                      {
-                        fontSize: rf(13),
-                        color: active ? '#FFFFFF' : colors.textSecondary
-                      }
-                    ]}
-                  >
-                    {option.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          <SettingsDivider />
-
-          <View style={styles.simpleModeRow}>
-            <View style={styles.simpleModeTextCol}>
-              <Text
-                style={[
-                  styles.appearanceTitle,
-                  { fontSize: rf(15), color: colors.textPrimary }
-                ]}
-              >
-                Simple Mode
-              </Text>
-              <Text style={[styles.appearanceSub, { fontSize: rf(12.5) }]}>
-                Show fewer options on Home for faster daily use
-              </Text>
-            </View>
-            <Switch
-              value={simpleMode}
-              onValueChange={(next) => {
-                lightTap();
-                setSimpleMode(next);
-              }}
-              trackColor={{ false: colors.border, true: '#93C5FD' }}
-              thumbColor={simpleMode ? SETTINGS_BLUE : '#FFFFFF'}
-              accessibilityLabel="Toggle Simple Mode"
+      <SettingsGroupCard>
+        <SettingsNavRow
+          title="GSTIN & Direct UPI ID"
+          icon={
+            <IndianRupee
+              size={18}
+              strokeWidth={2}
+              color={isDark ? '#4ADE80' : '#16A34A'}
             />
-          </View>
-        </SettingsGroupCard>
-      </View>
+          }
+          iconBackground={isDark ? '#052E16' : DESIGN_TOKENS.statusActiveBg}
+          onPress={() => setUpiModalOpen(true)}
+        />
+        <SettingsDivider />
+        <SettingsNavRow
+          title="AI Knowledge Base & Price List"
+          icon={
+            <BookOpen
+              size={18}
+              strokeWidth={2}
+              color={isDark ? '#FBBF24' : '#D97706'}
+            />
+          }
+          iconBackground={isDark ? '#451A03' : DESIGN_TOKENS.statusPendingBg}
+          onPress={() => appNav.navigate('KnowledgeBase')}
+        />
+        <SettingsDivider />
+        <SettingsNavRow
+          title="Connected Apps"
+          icon={
+            <Link2
+              size={18}
+              strokeWidth={2}
+              color={isDark ? '#93C5FD' : SETTINGS_BLUE}
+            />
+          }
+          iconBackground={isDark ? '#172554' : DESIGN_TOKENS.softIndigo}
+          onPress={() => appNav.navigate('Apps')}
+        />
+        <SettingsDivider />
+        <SettingsNavRow
+          title="Active Plan"
+          icon={
+            <CreditCard
+              size={18}
+              strokeWidth={2}
+              color={isDark ? '#60A5FA' : SETTINGS_BLUE}
+            />
+          }
+          iconBackground={isDark ? '#1E293B' : DESIGN_TOKENS.softIndigo}
+          onPress={() => appNav.navigate('SubscriptionPlans')}
+        />
+        <SettingsDivider />
+        <SettingsNavRow
+          title="Switch Business Workspace"
+          icon={
+            <ArrowLeftRight
+              size={18}
+              strokeWidth={2}
+              color={isDark ? '#93C5FD' : SETTINGS_BLUE}
+            />
+          }
+          iconBackground={isDark ? '#1E293B' : DESIGN_TOKENS.softIndigo}
+          onPress={() => setSwitcherOpen(true)}
+        />
+        <SettingsDivider />
+        <SettingsNavRow
+          title="AI Assistant & Skills"
+          icon={
+            <Bot
+              size={18}
+              strokeWidth={2}
+              color={isDark ? '#A78BFA' : '#7C3AED'}
+            />
+          }
+          iconBackground={isDark ? '#2E1065' : '#F5F3FF'}
+          onPress={() => appNav.navigate('BotConfig')}
+        />
+        <SettingsDivider />
+        <SettingsNavRow
+          title="Custom AI Playbooks"
+          icon={
+            <Sparkles
+              size={18}
+              strokeWidth={2}
+              color={isDark ? '#93C5FD' : SETTINGS_BLUE}
+            />
+          }
+          iconBackground={isDark ? '#172554' : DESIGN_TOKENS.softIndigo}
+          onPress={() => appNav.navigate('TenantSkills')}
+        />
+        <SettingsDivider />
+        <View style={styles.simpleModeRowPad}>
+          <Text
+            style={[
+              styles.appearanceTitle,
+              { fontSize: rf(15), color: colors.textPrimary }
+            ]}
+          >
+            Simple Mode
+          </Text>
+          <Switch
+            value={simpleMode}
+            onValueChange={(next) => {
+              lightTap();
+              setSimpleMode(next);
+            }}
+            trackColor={{ false: colors.border, true: '#93C5FD' }}
+            thumbColor={simpleMode ? SETTINGS_BLUE : '#FFFFFF'}
+            accessibilityLabel="Toggle Simple Mode"
+          />
+        </View>
+      </SettingsGroupCard>
 
       <TouchableOpacity
         activeOpacity={0.78}
@@ -704,7 +455,12 @@ export function ProfileSettingsScreen({ route }: Props): React.JSX.Element {
           </View>
         }
       >
-        <View style={styles.editModalBody}>
+        <ScrollView
+          style={styles.editModalScroll}
+          contentContainerStyle={styles.editModalBody}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
           <Input
             label="Business / Shop Name"
             value={editBusinessName}
@@ -716,6 +472,15 @@ export function ProfileSettingsScreen({ route }: Props): React.JSX.Element {
             value={editCategory}
             onChangeText={setEditCategory}
             placeholder="Grocery & Retail"
+          />
+          <Input
+            label="Business Description"
+            value={editBusinessDetails}
+            onChangeText={setEditBusinessDetails}
+            placeholder="What you sell or service (e.g. Tyre puncture, tubeless repair, 24x7 roadside service)"
+            helperText="Tailors AI skills and app suggestions for your shop"
+            multiline
+            numberOfLines={3}
           />
           <Input
             label="City"
@@ -730,7 +495,7 @@ export function ProfileSettingsScreen({ route }: Props): React.JSX.Element {
             autoCapitalize="characters"
             placeholder="33AABCS1429B1Z1"
           />
-        </View>
+        </ScrollView>
       </ModalSheet>
 
       <WorkspaceSwitcherSheet
@@ -822,6 +587,10 @@ const styles = StyleSheet.create({
   heroMeta: {
     fontFamily: FONT_FAMILY.medium
   },
+  heroDetails: {
+    marginTop: 2,
+    fontFamily: FONT_FAMILY.regular
+  },
   editPillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -875,8 +644,20 @@ const styles = StyleSheet.create({
   segmentLabel: {
     fontFamily: FONT_FAMILY.semibold
   },
-  simpleModeRow: {
-    minHeight: 44,
+  langPillsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8
+  },
+  langPillItem: {
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 13,
+    paddingVertical: 8
+  },
+  simpleModeRowPad: {
+    minHeight: 54,
+    paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -899,8 +680,12 @@ const styles = StyleSheet.create({
   logoutText: {
     fontFamily: FONT_FAMILY.semibold
   },
+  editModalScroll: {
+    maxHeight: 430
+  },
   editModalBody: {
-    gap: 12
+    gap: 12,
+    paddingBottom: 4
   },
   editModalFooter: {
     flexDirection: 'row',

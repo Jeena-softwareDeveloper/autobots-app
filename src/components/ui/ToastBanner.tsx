@@ -64,7 +64,7 @@ export function ToastBanner(): React.JSX.Element | null {
   return (
     <View
       pointerEvents="box-none"
-      style={{ top: Math.max(insets.top + 8, 16) }}
+      style={{ top: Math.max(insets.top + 8, 16), elevation: 12 }}
       className="absolute left-4 right-4 z-50"
     >
       <View

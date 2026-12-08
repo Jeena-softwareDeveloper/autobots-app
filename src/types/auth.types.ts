@@ -2,7 +2,7 @@ import type { ThemeMode } from '../theme/themePalette';
 
 export type PlatformRole = 'USER' | 'SUPER_ADMIN';
 
-export type PreferredLanguage = 'ta' | 'en' | 'hi' | 'te' | 'kn' | 'ml';
+export type PreferredLanguage = 'auto' | 'ta' | 'en' | 'hi' | 'te' | 'kn' | 'ml';
 
 export interface Profile {
   id: string;

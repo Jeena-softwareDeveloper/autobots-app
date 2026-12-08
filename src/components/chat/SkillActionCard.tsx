@@ -36,13 +36,15 @@ import { CARD_ELEVATION, DESIGN_TOKENS } from '../../theme/tokens';
 import { useAppTheme } from '../../theme/useAppTheme';
 import type { Invoice, VoiceParseDraft } from '../../types/billing.types';
 import type { IntegrationAuthType } from '../../types/integrations.types';
-import type { MetaAdCampaignResult } from '../../types/jeenu.types';
+import type { GuidedQuestionItem, MetaAdCampaignResult } from '../../types/jeenu.types';
 import type { Lead } from '../../types/lead.types';
 import type { RecoveryDueItem } from '../../types/recovery.types';
 import type { DashboardSummary } from '../../types/tenant.types';
 import { formatPaiseToInr } from '../../utils/currency';
 import { formatIsoDateInput, formatShortDate } from '../../utils/date';
 import { normalizeIndianPhone } from '../../utils/phone';
+import { TaskMenuCard, type TaskMenuItem } from './FormattedBotMessage';
+import { GuidedQuestionsCard } from './GuidedQuestionsCard';
 
 export type SkillKey =
   | 'dailyBrief'
@@ -121,6 +123,19 @@ export type SkillCardData =
         appRequired?: string | null;
         promptToExecute: string;
       }>;
+    }
+  | {
+      skill: 'taskMenu';
+      tasks: TaskMenuItem[];
+      footerHint?: string;
+    }
+  | {
+      skill: 'guidedQuestions';
+      workflowKey: string;
+      title: string;
+      subtitle?: string;
+      submitLabel?: string;
+      questions: GuidedQuestionItem[];
     };
 
 export interface SkillActionCardProps {
@@ -257,6 +272,9 @@ export function SkillActionCard({
             type: 'success',
             message: `${data.displayName} connected successfully`
           });
+          if (data.requestedGoal && onRunPrompt) {
+            onRunPrompt(data.requestedGoal);
+          }
           return;
         }
 
@@ -272,6 +290,9 @@ export function SkillActionCard({
             type: 'success',
             message: `${data.displayName} connected successfully`
           });
+          if (data.requestedGoal && onRunPrompt) {
+            onRunPrompt(data.requestedGoal);
+          }
         } else if (result.status === 'error') {
           errorPulse();
           showToast({
@@ -374,8 +395,45 @@ export function SkillActionCard({
               </Text>
             </Pressable>
           </View>
+        ) : data.requestedGoal && onRunPrompt ? (
+          <Pressable
+            onPress={() => {
+              lightTap();
+              onRunPrompt(data.requestedGoal!);
+            }}
+            className="min-h-[40px] flex-row items-center justify-center gap-1.5 rounded-xl bg-[#16A34A] px-3"
+            accessibilityRole="button"
+          >
+            <CheckCircle2 size={15} strokeWidth={2.2} color="#FFFFFF" />
+            <Text style={{ fontSize: 12.5, fontWeight: '700' }} className="text-white">
+              Continue Setup
+            </Text>
+          </Pressable>
         ) : null}
       </View>
+    );
+  }
+
+  if (data.skill === 'guidedQuestions') {
+    return (
+      <GuidedQuestionsCard
+        workflowKey={data.workflowKey}
+        title={data.title}
+        subtitle={data.subtitle}
+        submitLabel={data.submitLabel}
+        questions={data.questions}
+        onSubmitAnswers={onRunPrompt}
+      />
+    );
+  }
+
+  if (data.skill === 'taskMenu') {
+    return (
+      <TaskMenuCard
+        tasks={data.tasks}
+        footerHint={data.footerHint}
+        onSelectTask={onRunPrompt}
+      />
     );
   }
 

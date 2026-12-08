@@ -56,7 +56,7 @@ export function SplashScreen({ onReady }: SplashScreenProps): React.JSX.Element 
           }}
           className="mt-3.5"
         >
-          Jeenora AI
+          Testing AI
         </Text>
         <Text
           style={{

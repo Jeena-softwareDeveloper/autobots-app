@@ -17,7 +17,6 @@ import {
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -139,29 +138,6 @@ export function MoneyScreen({
       showToast({ type: 'error', message: error.message });
     }
   });
-
-  const refreshAll = (): void => {
-    void Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: ['dashboard-summary', activeTenantId]
-      }),
-      queryClient.invalidateQueries({
-        queryKey: ['recovery-summary', activeTenantId]
-      }),
-      queryClient.invalidateQueries({
-        queryKey: ['activities-live', activeTenantId]
-      }),
-      queryClient.invalidateQueries({
-        queryKey: ['recent-invoices-overview', activeTenantId]
-      }),
-      queryClient.invalidateQueries({
-        queryKey: ['invoices', activeTenantId]
-      }),
-      queryClient.invalidateQueries({
-        queryKey: ['recovery-dues', activeTenantId]
-      })
-    ]);
-  };
 
   if (viewMode !== 'overview') {
     const segments: Array<{ key: MoneySegment; label: string }> = [
@@ -288,12 +264,6 @@ export function MoneyScreen({
   const leadsToday = activitiesQuery.data?.pipeline.leadsTodayCount ?? 0;
   const recentInvoices = recentInvoicesQuery.data?.items ?? [];
 
-  const isRefreshing =
-    dashboardQuery.isRefetching ||
-    recoverySummaryQuery.isRefetching ||
-    activitiesQuery.isRefetching ||
-    recentInvoicesQuery.isRefetching;
-
   const cardBg = isDark ? colors.surface : DESIGN_TOKENS.surface;
   const cardBorder = isDark ? colors.border : DESIGN_TOKENS.border;
 
@@ -303,14 +273,6 @@ export function MoneyScreen({
         style={[styles.flexOne, { backgroundColor: colors.canvas }]}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={refreshAll}
-            tintColor={DESIGN_TOKENS.primary}
-            colors={[DESIGN_TOKENS.primary]}
-          />
-        }
       >
         <View style={styles.overviewHeader}>
           {!embeddedHub && appNav.canGoBack() ? (

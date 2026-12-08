@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -71,15 +70,16 @@ export function ScreenWrapper({
     </View>
   );
 
-  const wrappedBody = keyboardAvoiding ? (
-    <KeyboardAvoidingView
-      style={styles.flexOne}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    >
+  const content = keyboardAvoiding ? (
+    <KeyboardAvoidingView style={styles.flexOne} behavior="padding">
       {body}
+      {bottomBar}
     </KeyboardAvoidingView>
   ) : (
-    body
+    <>
+      {body}
+      {bottomBar}
+    </>
   );
 
   return (
@@ -98,8 +98,7 @@ export function ScreenWrapper({
           {header}
         </View>
       ) : null}
-      {wrappedBody}
-      {bottomBar}
+      {content}
     </SafeAreaView>
   );
 }

@@ -37,5 +37,5 @@ export const verifyEmailCodeSchema = z.object({
 export const updateProfileSchema = z.object({
   fullName: z.string().trim().min(2, 'Name must be at least 2 characters').max(120),
   email: z.string().trim().email('Enter a valid email address').nullable().optional(),
-  preferredLanguage: z.enum(['ta', 'en', 'hi', 'te', 'kn', 'ml'])
+  preferredLanguage: z.enum(['auto', 'ta', 'en', 'hi', 'te', 'kn', 'ml'])
 });

@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient
 } from '@tanstack/react-query';
-import { Compass, MessageSquare, Plus, Send, Users, X } from 'lucide-react-native';
+import { MessageSquare, Send, Users, X } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
   FlatList,
@@ -23,7 +23,6 @@ import {
   LeadFilterBar,
   type LeadFilterValue
 } from '../../components/leads/LeadFilterBar';
-import { ManualLeadModal } from '../../components/leads/ManualLeadModal';
 import { WorkspaceSwitcherSheet } from '../../components/settings/WorkspaceSwitcherSheet';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -39,7 +38,6 @@ import { useToastStore } from '../../store/toastStore';
 import { useResponsiveScale } from '../../theme/responsive';
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
-import type { CaptureLeadPayload } from '../../types/lead.types';
 
 export interface LeadsRadarScreenProps {
   embedded?: boolean;
@@ -57,7 +55,6 @@ export function LeadsRadarScreen({
 
   const [statusFilter, setStatusFilter] = useState<LeadFilterValue>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
-  const [manualOpen, setManualOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
   const [activeOutreachLeadId, setActiveOutreachLeadId] = useState<string | null>(null);
@@ -93,40 +90,6 @@ export function LeadsRadarScreen({
     () => leadsQuery.data?.pages.flatMap((page) => page.items) ?? [],
     [leadsQuery.data]
   );
-
-  const createLeadMutation = useMutation({
-    mutationFn: (payload: CaptureLeadPayload) => leadService.captureLead(payload),
-    onSuccess: (res) => {
-      successPulse();
-      setManualOpen(false);
-      void queryClient.invalidateQueries({ queryKey: ['leads', activeTenantId] });
-      void queryClient.invalidateQueries({ queryKey: ['dashboard-summary', activeTenantId] });
-      void queryClient.invalidateQueries({ queryKey: ['activities-live', activeTenantId] });
-
-      if (res.outreachQueued) {
-        showToast({
-          type: 'success',
-          message: 'Lead saved · Jeenu will message on WhatsApp shortly'
-        });
-      } else if (!res.whatsappConnected) {
-        showToast({
-          type: 'info',
-          message: 'Lead saved · Tap Call or connect WhatsApp to auto-message'
-        });
-      } else if (!res.isNew) {
-        showToast({
-          type: 'info',
-          message: 'Number already saved in Leads'
-        });
-      } else {
-        showToast({ type: 'success', message: 'Lead saved' });
-      }
-    },
-    onError: (error: Error) => {
-      errorPulse();
-      showToast({ type: 'error', message: error.message });
-    }
-  });
 
   const outreachMutation = useMutation({
     mutationFn: (leadIds: string[]) => leadService.launchOutreach(leadIds),
@@ -164,53 +127,6 @@ export function LeadsRadarScreen({
           }
         ]}
       >
-        <View style={styles.topActionRow}>
-          <TouchableOpacity
-            activeOpacity={0.82}
-            onPress={() => {
-              lightTap();
-              navigation.navigate('LeadDiscovery');
-            }}
-            style={styles.discoverBtn}
-            accessibilityRole="button"
-          >
-            <Compass size={16} strokeWidth={2} color="#FFFFFF" />
-            <Text
-              numberOfLines={1}
-              style={[styles.discoverBtnText, { fontSize: rf(13.5) }]}
-            >
-              Discover leads
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            activeOpacity={0.82}
-            onPress={() => {
-              lightTap();
-              setManualOpen(true);
-            }}
-            style={[
-              styles.addManualBtn,
-              {
-                backgroundColor: colors.canvas,
-                borderColor: colors.border
-              }
-            ]}
-            accessibilityRole="button"
-          >
-            <Plus size={16} strokeWidth={2} color="#0052CC" />
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.addManualText,
-                { fontSize: rf(13), color: colors.textPrimary }
-              ]}
-            >
-              Add / Call Number
-            </Text>
-          </TouchableOpacity>
-        </View>
-
         {showConnectWhatsAppPrompt ? (
           <View
             style={[
@@ -241,8 +157,8 @@ export function LeadsRadarScreen({
               activeOpacity={0.82}
               onPress={() => {
                 lightTap();
-                navigation.navigate('OAuthConnections', {
-                  provider: 'WHATSAPP_CLOUD'
+                navigation.navigate('Apps', {
+                  focusAppKey: 'whatsapp'
                 });
               }}
               style={styles.connectWaBtn}
@@ -308,9 +224,7 @@ export function LeadsRadarScreen({
             <EmptyState
               icon={<Users size={26} color="#0052CC" />}
               title="No leads found"
-              description="Discover local business leads from Google Maps or add a customer manually."
-              actionLabel="Discover Leads"
-              onAction={() => navigation.navigate('LeadDiscovery')}
+              description="Incoming and captured leads will appear here."
             />
           }
           ListFooterComponent={
@@ -348,15 +262,6 @@ export function LeadsRadarScreen({
           </View>
         </SafeBottomContainer>
       ) : null}
-
-      <ManualLeadModal
-        visible={manualOpen}
-        loading={createLeadMutation.isPending}
-        onClose={() => setManualOpen(false)}
-        onSubmit={async (payload) => {
-          await createLeadMutation.mutateAsync(payload);
-        }}
-      />
 
       {!embedded ? (
         <WorkspaceSwitcherSheet
@@ -398,39 +303,6 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 10,
     borderBottomWidth: StyleSheet.hairlineWidth
-  },
-  topActionRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 10
-  },
-  discoverBtn: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 999,
-    backgroundColor: '#0052CC',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 16
-  },
-  discoverBtnText: {
-    fontFamily: FONT_FAMILY.semibold,
-    color: '#FFFFFF'
-  },
-  addManualBtn: {
-    minHeight: 44,
-    borderRadius: 999,
-    borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: 14
-  },
-  addManualText: {
-    fontFamily: FONT_FAMILY.semibold
   },
   whatsappBanner: {
     flexDirection: 'row',

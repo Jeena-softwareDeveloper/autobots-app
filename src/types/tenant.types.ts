@@ -167,7 +167,7 @@ export interface TenantOnboardingPayload {
   city?: string;
   state?: string;
   businessPhone?: string;
-  preferredLanguage: 'ta' | 'en' | 'hi' | 'te' | 'kn' | 'ml';
+  preferredLanguage: import('./auth.types').PreferredLanguage;
   currencyCode: string;
   gstin?: string;
   businessAddress?: string;

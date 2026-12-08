@@ -86,8 +86,13 @@ const LANGUAGES: Array<{
   label: string;
   sublabel: string;
 }> = [
+  {
+    code: 'auto',
+    label: 'Auto (Match User)',
+    sublabel: 'Reply in whichever language the user speaks or writes'
+  },
   { code: 'en', label: 'English', sublabel: 'Indian Business English' },
-  { code: 'ta', label: 'Tamil (தமிழ்)', sublabel: 'Tamil & Tanglish' },
+  { code: 'ta', label: 'Tamil (தமிழ்)', sublabel: 'Tamil & bilingual' },
   { code: 'hi', label: 'Hindi (हिन्दी)', sublabel: 'Hindi & Hinglish' }
 ];
 
@@ -241,7 +246,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
   );
 
   const [preferredLanguage, setPreferredLanguage] = useState<PreferredLanguage>(
-    profile?.preferredLanguage ?? 'en'
+    profile?.preferredLanguage ?? 'auto'
   );
   const [speechMode, setSpeechMode] = useState<SpeechMode>('auto');
   const [taxId, setTaxId] = useState(activeTenant?.gstin ?? '');
@@ -1090,7 +1095,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
 
       <KeyboardAvoidingView
         style={styles.flexOne}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="padding"
       >
         <ScrollView
           style={styles.flexOne}
@@ -1203,7 +1208,12 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
                           lightTap();
                           hasLocalEditsRef.current = true;
                           setSpeechMode(item.mode);
-                          if (item.mode === 'en' || item.mode === 'ta' || item.mode === 'hi') {
+                          if (
+                            item.mode === 'auto' ||
+                            item.mode === 'en' ||
+                            item.mode === 'ta' ||
+                            item.mode === 'hi'
+                          ) {
                             setPreferredLanguage(item.mode);
                           }
                         }}
@@ -1756,7 +1766,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
             <View style={styles.loadingBanner}>
               <ActivityIndicator size="small" color="#FFFFFF" />
               <Text style={styles.ctaButtonText}>
-                Setting up Jeenora AI...
+                Setting up Testing AI...
               </Text>
             </View>
           ) : (
@@ -1779,7 +1789,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
                   { color: isCurrentStepValid ? '#FFFFFF' : disabledText }
                 ]}
               >
-                {step < 3 ? 'Continue' : 'Launch Jeenora AI'}
+                {step < 3 ? 'Continue' : 'Launch Testing AI'}
               </Text>
               <ArrowRight
                 size={17}

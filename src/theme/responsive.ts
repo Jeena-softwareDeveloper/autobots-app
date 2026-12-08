@@ -55,9 +55,14 @@ export function computeNormalizedRem(): number {
   return Number((BASE_REM_PX * active.effectiveScale).toFixed(2));
 }
 
+let lastSyncedRem: number | null = null;
+
 export function syncResponsiveRem(): number {
   const nextRem = computeNormalizedRem();
-  rem.set(nextRem);
+  if (lastSyncedRem !== nextRem) {
+    lastSyncedRem = nextRem;
+    rem.set(nextRem);
+  }
   return nextRem;
 }
 

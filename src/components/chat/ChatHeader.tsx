@@ -103,9 +103,10 @@ export function ChatHeader({
                 style={[
                   styles.centerTabText,
                   {
-                    fontSize: rf(15.5),
+                    fontSize: rf(16),
                     color: active ? colors.textPrimary : colors.textMuted,
-                    fontFamily: active ? FONT_FAMILY.bold : FONT_FAMILY.medium
+                    fontFamily: active ? FONT_FAMILY.bold : FONT_FAMILY.semibold,
+                    fontWeight: active ? '700' : '600'
                   }
                 ]}
               >

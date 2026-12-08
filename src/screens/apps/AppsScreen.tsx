@@ -7,35 +7,20 @@ import {
   useRoute
 } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Bot,
-  Camera,
-  Database,
-  FileSpreadsheet,
-  Flag,
-  HardDrive,
-  Hash,
-  Link2,
-  Mail,
-  Megaphone,
-  MessageCircle,
-  Plug,
-  ShoppingBag,
-  Users
-} from 'lucide-react-native';
+import { Link2 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   AppState,
   FlatList,
   Linking,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View
 } from 'react-native';
+import { AppBrandLogo } from '../../components/apps/AppBrandLogo';
 import { AppHeader } from '../../components/layout/AppHeader';
 import { ScreenWrapper } from '../../components/layout/ScreenWrapper';
 import { Button } from '../../components/ui/Button';
@@ -57,8 +42,10 @@ import type {
   IntegrationCatalogItem,
   IntegrationCategory
 } from '../../types/integrations.types';
+import { buildSuggestedAppsForBusiness } from '../../utils/appSuggestions';
 
 type FilterChipKey =
+  | 'SUGGESTIONS'
   | 'ALL'
   | 'META_SOCIAL'
   | 'MESSAGING'
@@ -75,6 +62,7 @@ export interface AppsScreenProps {
 }
 
 const FILTER_CHIPS: Array<{ key: FilterChipKey; label: string }> = [
+  { key: 'SUGGESTIONS', label: 'Suggestions' },
   { key: 'ALL', label: 'All' },
   { key: 'META_SOCIAL', label: 'Meta & Social' },
   { key: 'MESSAGING', label: 'Messaging' },
@@ -84,6 +72,7 @@ const FILTER_CHIPS: Array<{ key: FilterChipKey; label: string }> = [
 
 function matchesFilterChip(category: IntegrationCategory, chip: FilterChipKey): boolean {
   switch (chip) {
+    case 'SUGGESTIONS':
     case 'ALL':
       return true;
     case 'META_SOCIAL':
@@ -97,85 +86,6 @@ function matchesFilterChip(category: IntegrationCategory, chip: FilterChipKey): 
   }
 }
 
-function resolveAppVisual(
-  appKey: string,
-  category: IntegrationCategory,
-  isDark: boolean
-): {
-  icon: React.ReactNode;
-  bg: string;
-} {
-  switch (appKey) {
-    case 'meta_ads':
-      return {
-        icon: <Megaphone size={20} strokeWidth={2} color="#1877F2" />,
-        bg: isDark ? '#172554' : '#EFF6FF'
-      };
-    case 'facebook_pages':
-    case 'facebook_leads':
-      return {
-        icon: <Flag size={20} strokeWidth={2} color="#1877F2" />,
-        bg: isDark ? '#172554' : '#EFF6FF'
-      };
-    case 'instagram_business':
-      return {
-        icon: <Camera size={20} strokeWidth={2} color="#DB2777" />,
-        bg: isDark ? '#3B0764' : '#FDF2F8'
-      };
-    case 'whatsapp':
-      return {
-        icon: <MessageCircle size={20} strokeWidth={2} color="#16A34A" />,
-        bg: isDark ? '#052E16' : '#ECFDF5'
-      };
-    case 'telegram_bot':
-      return {
-        icon: <Bot size={20} strokeWidth={2} color="#0284C7" />,
-        bg: isDark ? '#082F49' : '#F0F9FF'
-      };
-    case 'slack':
-      return {
-        icon: <Hash size={20} strokeWidth={2} color="#7C3AED" />,
-        bg: isDark ? '#2E1065' : '#F5F3FF'
-      };
-    case 'gmail':
-      return {
-        icon: <Mail size={20} strokeWidth={2} color="#DC2626" />,
-        bg: isDark ? '#450A0A' : '#FEF2F2'
-      };
-    case 'google_sheets':
-      return {
-        icon: <FileSpreadsheet size={20} strokeWidth={2} color="#16A34A" />,
-        bg: isDark ? '#052E16' : '#ECFDF5'
-      };
-    case 'google_drive':
-      return {
-        icon: <HardDrive size={20} strokeWidth={2} color="#D97706" />,
-        bg: isDark ? '#451A03' : '#FFFBEB'
-      };
-    case 'shopify':
-      return {
-        icon: <ShoppingBag size={20} strokeWidth={2} color="#15803D" />,
-        bg: isDark ? '#052E16' : '#F0FDF4'
-      };
-    case 'hubspot':
-      return {
-        icon: <Users size={20} strokeWidth={2} color="#EA580C" />,
-        bg: isDark ? '#431407' : '#FFF7ED'
-      };
-    default:
-      if (category === 'COMMERCE' || category === 'CRM') {
-        return {
-          icon: <Database size={20} strokeWidth={2} color="#0052CC" />,
-          bg: isDark ? '#1E293B' : '#EFF6FF'
-        };
-      }
-      return {
-        icon: <Plug size={20} strokeWidth={2} color="#0052CC" />,
-        bg: isDark ? '#1E293B' : '#EFF6FF'
-      };
-  }
-}
-
 export function AppsScreen({
   embedded = false
 }: AppsScreenProps = {}): React.JSX.Element {
@@ -184,6 +94,7 @@ export function AppsScreen({
     useRoute<RouteProp<{ Apps: AppsScreenParams | undefined }, 'Apps'>>();
   const queryClient = useQueryClient();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
+  const activeTenant = useTenantStore((s) => s.activeTenant);
   const showToast = useToastStore((s) => s.showToast);
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
@@ -191,7 +102,7 @@ export function AppsScreen({
   const focusAppKey = route.params?.focusAppKey;
   const autoConnectRequested = route.params?.autoConnect ?? false;
 
-  const [selectedChip, setSelectedChip] = useState<FilterChipKey>('ALL');
+  const [selectedChip, setSelectedChip] = useState<FilterChipKey>('SUGGESTIONS');
   const [searchQuery, setSearchQuery] = useState('');
   const [busyAppKey, setBusyAppKey] = useState<string | null>(null);
   const [apiModalApp, setApiModalApp] = useState<IntegrationCatalogItem | null>(null);
@@ -470,21 +381,26 @@ export function AppsScreen({
     );
   };
 
+  const suggestedApps = useMemo(
+    () => buildSuggestedAppsForBusiness(apps, activeTenant),
+    [activeTenant, apps]
+  );
+
   const filteredApps = useMemo(() => {
     const normalizedSearch = searchQuery.toLowerCase();
-    const list = apps.filter((item) => {
-      if (!matchesFilterChip(item.category, selectedChip)) {
-        return false;
-      }
-      if (!normalizedSearch) {
-        return true;
-      }
-      return (
-        item.displayName.toLowerCase().includes(normalizedSearch) ||
-        item.description.toLowerCase().includes(normalizedSearch) ||
-        item.appKey.toLowerCase().includes(normalizedSearch)
-      );
-    });
+    const baseList =
+      selectedChip === 'SUGGESTIONS'
+        ? suggestedApps
+        : apps.filter((item) => matchesFilterChip(item.category, selectedChip));
+
+    const list = !normalizedSearch
+      ? baseList
+      : baseList.filter(
+          (item) =>
+            item.displayName.toLowerCase().includes(normalizedSearch) ||
+            item.description.toLowerCase().includes(normalizedSearch) ||
+            item.appKey.toLowerCase().includes(normalizedSearch)
+        );
 
     if (!focusAppKey) {
       return list;
@@ -494,7 +410,19 @@ export function AppsScreen({
       if (b.appKey === focusAppKey) return 1;
       return 0;
     });
-  }, [apps, focusAppKey, searchQuery, selectedChip]);
+  }, [apps, focusAppKey, searchQuery, selectedChip, suggestedApps]);
+
+  const suggestionBusinessLabel = useMemo(() => {
+    const category = activeTenant?.businessCategory?.trim();
+    if (category && category.toLowerCase() !== 'general') {
+      return category;
+    }
+    const name = activeTenant?.businessName?.trim();
+    if (name && !name.endsWith("'s Business")) {
+      return name;
+    }
+    return 'your business';
+  }, [activeTenant?.businessCategory, activeTenant?.businessName]);
 
   const cardBg = isDark ? colors.surface : '#FFFFFF';
   const subtleBorder = isDark ? '#27272A' : '#E2E8F0';
@@ -611,7 +539,7 @@ export function AppsScreen({
 
       {catalogQuery.isLoading ? (
         <View style={styles.skeletonWrap}>
-          {[0, 1, 2, 3].map((idx) => (
+          {[0, 1, 2, 3, 4].map((idx) => (
             <View
               key={idx}
               style={[
@@ -619,27 +547,25 @@ export function AppsScreen({
                 { backgroundColor: cardBg, borderColor: subtleBorder }
               ]}
             >
-              <View style={styles.cardTopRow}>
+              <View style={styles.appRow}>
                 <View
                   style={[
                     styles.skeletonIcon,
                     { backgroundColor: isDark ? '#27272A' : '#E2E8F0' }
                   ]}
                 />
-                <View style={styles.skeletonLines}>
-                  <View
-                    style={[
-                      styles.skeletonLineShort,
-                      { backgroundColor: isDark ? '#27272A' : '#E2E8F0' }
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.skeletonLineLong,
-                      { backgroundColor: isDark ? '#1F2937' : '#F1F5F9' }
-                    ]}
-                  />
-                </View>
+                <View
+                  style={[
+                    styles.skeletonLineShort,
+                    { backgroundColor: isDark ? '#27272A' : '#E2E8F0' }
+                  ]}
+                />
+                <View
+                  style={[
+                    styles.skeletonBtn,
+                    { backgroundColor: isDark ? '#27272A' : '#E2E8F0' }
+                  ]}
+                />
               </View>
             </View>
           ))}
@@ -649,15 +575,19 @@ export function AppsScreen({
           data={filteredApps}
           keyExtractor={(item) => item.appKey}
           contentContainerStyle={styles.listContent}
-          refreshControl={
-            <RefreshControl
-              refreshing={catalogQuery.isRefetching}
-              onRefresh={() => {
-                void catalogQuery.refetch();
-              }}
-              tintColor="#0052CC"
-              colors={['#0052CC']}
-            />
+          ListHeaderComponent={
+            selectedChip === 'SUGGESTIONS' &&
+            !searchQuery.trim() &&
+            filteredApps.length > 0 ? (
+              <Text
+                style={[
+                  styles.suggestionsCaption,
+                  { fontSize: rf(12), color: colors.textSecondary }
+                ]}
+              >
+                Recommended basic apps for {suggestionBusinessLabel}
+              </Text>
+            ) : undefined
           }
           ListEmptyComponent={
             <EmptyState
@@ -681,27 +611,8 @@ export function AppsScreen({
             />
           }
           renderItem={({ item }) => {
-            const visual = resolveAppVisual(item.appKey, item.category, isDark);
             const isBusy = busyAppKey === item.appKey;
             const isFocusedCard = focusAppKey === item.appKey;
-            const statusBg = item.connected
-              ? isDark
-                ? '#052E16'
-                : DESIGN_TOKENS.statusActiveBg
-              : isDark
-                ? '#27272A'
-                : DESIGN_TOKENS.canvas;
-            const statusColor = item.connected
-              ? isDark
-                ? '#4ADE80'
-                : DESIGN_TOKENS.statusActiveText
-              : colors.textSecondary;
-
-            const accountSummary = item.connected
-              ? item.accountLabel && item.externalAccountId
-                ? `${item.accountLabel} · ${item.externalAccountId}`
-                : item.accountLabel || item.externalAccountId || 'Active connection'
-              : null;
 
             return (
               <View
@@ -715,70 +626,22 @@ export function AppsScreen({
                   }
                 ]}
               >
-                <View style={styles.cardTopRow}>
-                  <View style={[styles.appIconBox, { backgroundColor: visual.bg }]}>
-                    {visual.icon}
-                  </View>
+                <View style={styles.appRow}>
+                  <AppBrandLogo
+                    appKey={item.appKey}
+                    category={item.category}
+                    logoUrl={item.logoUrl}
+                    isDark={isDark}
+                  />
 
-                  <View style={styles.cardInfoCol}>
-                    <View style={styles.cardTitleRow}>
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.appTitle,
-                          { fontSize: rf(15.5), color: colors.textPrimary }
-                        ]}
-                      >
-                        {item.displayName}
-                      </Text>
-                      <View style={[styles.statusPill, { backgroundColor: statusBg }]}>
-                        <Text
-                          style={[
-                            styles.statusPillText,
-                            { fontSize: rf(11), color: statusColor }
-                          ]}
-                        >
-                          {item.connected ? 'Connected' : 'Not Connected'}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <Text
-                      numberOfLines={2}
-                      style={[
-                        styles.appDescription,
-                        { fontSize: rf(12.8), color: colors.textSecondary }
-                      ]}
-                    >
-                      {item.description}
-                    </Text>
-
-                    {accountSummary ? (
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.accountMeta,
-                          { fontSize: rf(12), color: isDark ? '#4ADE80' : '#15803D' }
-                        ]}
-                      >
-                        {accountSummary}
-                      </Text>
-                    ) : null}
-                  </View>
-                </View>
-
-                <View style={styles.cardFooterRow}>
                   <Text
+                    numberOfLines={1}
                     style={[
-                      styles.actionCountText,
-                      { fontSize: rf(11.5), color: colors.textMuted }
+                      styles.appTitle,
+                      { fontSize: rf(15.5), color: colors.textPrimary }
                     ]}
                   >
-                    {item.actions.length > 0
-                      ? `${item.actions.length} automated ${item.actions.length === 1 ? 'action' : 'actions'}`
-                      : item.authType === 'OAUTH2'
-                        ? 'OAuth 2.0'
-                        : 'API Key'}
+                    {item.displayName}
                   </Text>
 
                   {item.connected ? (
@@ -792,13 +655,7 @@ export function AppsScreen({
                     />
                   ) : (
                     <Button
-                      label={
-                        !item.isEnabled
-                          ? 'Disabled'
-                          : item.authType === 'OAUTH2'
-                            ? 'Connect'
-                            : 'Add Key'
-                      }
+                      label={!item.isEnabled ? 'Disabled' : 'Connect'}
                       variant={item.isEnabled ? 'primary' : 'outline'}
                       loading={isBusy}
                       disabled={isBusy || !item.isEnabled}
@@ -915,97 +772,53 @@ const styles = StyleSheet.create({
   skeletonCard: {
     borderRadius: 16,
     borderWidth: 1,
-    padding: 14
+    paddingHorizontal: 14,
+    paddingVertical: 12
   },
   skeletonIcon: {
-    width: 44,
-    height: 44,
+    width: 42,
+    height: 42,
     borderRadius: 12
   },
-  skeletonLines: {
-    flex: 1,
-    gap: 8,
-    justifyContent: 'center'
-  },
   skeletonLineShort: {
-    height: 14,
-    width: '45%',
+    flex: 1,
+    height: 15,
     borderRadius: 6
   },
-  skeletonLineLong: {
-    height: 12,
-    width: '85%',
-    borderRadius: 6
+  skeletonBtn: {
+    width: 102,
+    height: 38,
+    borderRadius: 999
   },
   listContent: {
     padding: 16,
-    gap: 12,
+    gap: 10,
     paddingBottom: 28
+  },
+  suggestionsCaption: {
+    fontFamily: FONT_FAMILY.medium,
+    paddingHorizontal: 2,
+    marginBottom: 2
   },
   appCard: {
     borderRadius: 16,
-    padding: 14,
-    gap: 12
+    paddingHorizontal: 14,
+    paddingVertical: 12
   },
-  cardTopRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12
-  },
-  appIconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  cardInfoCol: {
-    flex: 1,
-    gap: 4
-  },
-  cardTitleRow: {
+  appRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8
+    gap: 12
   },
   appTitle: {
     fontFamily: FONT_FAMILY.bold,
     flex: 1
   },
-  statusPill: {
-    borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 3
-  },
-  statusPillText: {
-    fontFamily: FONT_FAMILY.bold
-  },
-  appDescription: {
-    fontFamily: FONT_FAMILY.regular,
-    lineHeight: 18
-  },
-  accountMeta: {
-    fontFamily: FONT_FAMILY.semibold,
-    marginTop: 2
-  },
-  cardFooterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#E2E8F0',
-    paddingTop: 10,
-    gap: 10
-  },
-  actionCountText: {
-    fontFamily: FONT_FAMILY.medium,
-    flex: 1
-  },
   cardActionButton: {
-    minWidth: 112,
+    minWidth: 102,
     minHeight: 38,
-    paddingHorizontal: 14
+    paddingHorizontal: 14,
+    flexShrink: 0
   },
   modalBody: {
     gap: 12

@@ -1,16 +1,22 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Bot,
+  Check,
   ChevronDown,
   ChevronsRight,
   ChevronUp,
   EllipsisVertical,
   Folder,
   History,
+  Home,
+  Languages,
   LayoutGrid,
-  Settings
+  Monitor,
+  Moon,
+  Settings,
+  Sun,
+  Users
 } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -31,39 +37,65 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { lightTap } from '../../native/haptics';
+import {
+  LANGUAGE_OPTIONS,
+  resolveLanguageOption,
+  type LanguageOption
+} from '../../constants/languageOptions';
+import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import type { AppStackParamList } from '../../navigation/navigationTypes';
 import { activitiesService } from '../../services/activitiesService';
 import { inboxService } from '../../services/inboxService';
 import { integrationsService } from '../../services/integrationsService';
+import { profileService } from '../../services/profileService';
 import { subscriptionService } from '../../services/subscriptionService';
+import { tenantService } from '../../services/tenantService';
 import { useAuthStore } from '../../store/authStore';
 import { useSidebarStore } from '../../store/sidebarStore';
 import { useTenantStore } from '../../store/tenantStore';
+import { useToastStore } from '../../store/toastStore';
 import { useResponsiveScale } from '../../theme/responsive';
+import type { ThemeMode } from '../../theme/themePalette';
 import { CARD_ELEVATION, DESIGN_TOKENS } from '../../theme/tokens';
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
 import { formatShortDate } from '../../utils/date';
 import { Avatar } from '../ui/Avatar';
+import { ModalSheet } from '../ui/ModalSheet';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 
+const THEME_OPTIONS: Array<{
+  value: ThemeMode;
+  label: string;
+  sublabel: string;
+}> = [
+  { value: 'system', label: 'System', sublabel: 'Match your phone appearance' },
+  { value: 'light', label: 'Light', sublabel: 'Bright clean background' },
+  { value: 'dark', label: 'Dark', sublabel: 'Dark background for low light' }
+];
+
 export function LeftAgentDrawer(): React.JSX.Element {
   const insets = useSafeAreaInsets();
-  const { colors, isDark } = useAppTheme();
+  const { colors, isDark, mode: themeMode, setMode: setThemeMode } = useAppTheme();
   const { rf } = useResponsiveScale();
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
 
   const isOpen = useSidebarStore((s) => s.isOpen);
   const closeSidebar = useSidebarStore((s) => s.closeSidebar);
+  const triggerHome = useSidebarStore((s) => s.triggerHome);
 
   const profile = useAuthStore((s) => s.profile);
+  const updateProfile = useAuthStore((s) => s.updateProfile);
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
   const activeTenant = useTenantStore((s) => s.activeTenant);
+  const showToast = useToastStore((s) => s.showToast);
+  const queryClient = useQueryClient();
 
   const [queriesWarm, setQueriesWarm] = useState(false);
   const [schedulesExpanded, setSchedulesExpanded] = useState(true);
+  const [languageModalOpen, setLanguageModalOpen] = useState(false);
+  const [themeModalOpen, setThemeModalOpen] = useState(false);
   const progress = useSharedValue(isOpen ? 1 : 0);
 
   useEffect(() => {
@@ -133,6 +165,52 @@ export function LeftAgentDrawer(): React.JSX.Element {
     staleTime: 30000
   });
 
+  const botConfigQuery = useQuery({
+    queryKey: ['bot-config', activeTenantId],
+    queryFn: () => tenantService.getBotConfig(),
+    enabled: queriesEnabled,
+    staleTime: 30000
+  });
+
+  const activeLanguageOption = useMemo(
+    () =>
+      resolveLanguageOption(
+        profile?.preferredLanguage,
+        botConfigQuery.data?.aiSystemTone
+      ),
+    [profile?.preferredLanguage, botConfigQuery.data?.aiSystemTone]
+  );
+
+  const languageMutation = useMutation({
+    mutationFn: async (option: LanguageOption) => {
+      const updatedProfile = await profileService.updateMe({
+        preferredLanguage: option.code
+      });
+      const updatedBot = activeTenantId
+        ? await tenantService.updateBotConfig({
+            aiSystemTone: option.aiSystemTone
+          })
+        : null;
+      return { option, updatedProfile, updatedBot };
+    },
+    onSuccess: ({ option, updatedProfile, updatedBot }) => {
+      successPulse();
+      updateProfile(updatedProfile);
+      if (updatedBot && activeTenantId) {
+        queryClient.setQueryData(['bot-config', activeTenantId], updatedBot);
+      }
+      setLanguageModalOpen(false);
+      showToast({
+        type: 'success',
+        message: `Language set to ${option.label}`
+      });
+    },
+    onError: (error: Error) => {
+      errorPulse();
+      showToast({ type: 'error', message: error.message });
+    }
+  });
+
   const connectedAppsCount = useMemo(
     () => (catalogQuery.data ?? []).filter((app) => app.connected).length,
     [catalogQuery.data]
@@ -151,7 +229,7 @@ export function LeftAgentDrawer(): React.JSX.Element {
   const isPaidUser = planStatus === 'ACTIVE' && !isPlanExpired;
 
   const displayName =
-    profile?.fullName?.trim() || activeTenant?.businessName?.trim() || 'Jeenora Owner';
+    profile?.fullName?.trim() || activeTenant?.businessName?.trim() || 'Testing Owner';
 
   const scheduleMovements = useMemo(
     () => (liveActivitiesQuery.data?.movements ?? []).slice(0, 6),
@@ -226,7 +304,7 @@ export function LeftAgentDrawer(): React.JSX.Element {
                   { fontSize: rf(17), color: colors.textPrimary }
                 ]}
               >
-                Jeenora AI
+                Testing AI
               </Text>
             </View>
 
@@ -269,6 +347,28 @@ export function LeftAgentDrawer(): React.JSX.Element {
               <TouchableOpacity
                 activeOpacity={0.76}
                 onPress={() =>
+                  navigateAndClose(() => {
+                    triggerHome();
+                    navigation.navigate('MainTabs', { screen: 'HomeTab' });
+                  })
+                }
+                style={[styles.menuItemRow, { borderBottomColor: colors.border }]}
+                accessibilityRole="button"
+              >
+                <Home size={19} strokeWidth={1.9} color={colors.textPrimary} />
+                <Text
+                  style={[
+                    styles.menuItemText,
+                    { fontSize: rf(14.5), color: colors.textPrimary }
+                  ]}
+                >
+                  Home
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.76}
+                onPress={() =>
                   navigateAndClose(() =>
                     navigation.navigate('MainTabs', { screen: 'ActivitiesTab' })
                   )
@@ -300,7 +400,7 @@ export function LeftAgentDrawer(): React.JSX.Element {
                     { fontSize: rf(14.5), color: colors.textPrimary }
                   ]}
                 >
-                  Connected Apps
+                  Apps
                 </Text>
                 <View
                   style={[
@@ -339,25 +439,32 @@ export function LeftAgentDrawer(): React.JSX.Element {
                     { fontSize: rf(14.5), color: colors.textPrimary }
                   ]}
                 >
-                  Business &amp; Inbox
+                  Business
                 </Text>
                 {hasAttentionBadge ? <View style={styles.attentionDot} /> : null}
               </TouchableOpacity>
 
               <TouchableOpacity
                 activeOpacity={0.76}
-                onPress={() => navigateAndClose(() => navigation.navigate('BotConfig'))}
+                onPress={() =>
+                  navigateAndClose(() =>
+                    navigation.navigate('MainTabs', {
+                      screen: 'CustomersTab',
+                      params: { segment: 'leads' }
+                    })
+                  )
+                }
                 style={styles.menuItemLastRow}
                 accessibilityRole="button"
               >
-                <Bot size={19} strokeWidth={1.9} color={colors.textPrimary} />
+                <Users size={19} strokeWidth={1.9} color={colors.textPrimary} />
                 <Text
                   style={[
                     styles.menuItemText,
                     { fontSize: rf(14.5), color: colors.textPrimary }
                   ]}
                 >
-                  Jeenu Bot
+                  Leads
                 </Text>
               </TouchableOpacity>
             </View>
@@ -383,7 +490,7 @@ export function LeftAgentDrawer(): React.JSX.Element {
                 </Svg>
                 <View style={styles.flexOne}>
                   <Text style={[styles.proTitle, { fontSize: rf(14.5) }]}>
-                    Jeenora Pro
+                    Testing Pro
                   </Text>
                   <Text
                     numberOfLines={1}
@@ -579,26 +686,236 @@ export function LeftAgentDrawer(): React.JSX.Element {
               </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              activeOpacity={0.78}
-              onPress={() =>
-                navigateAndClose(() => navigation.navigate('ProfileSettings'))
-              }
-              style={[
-                styles.bottomCircleBtn,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.border
+            <View style={styles.bottomActionsRow}>
+              <TouchableOpacity
+                activeOpacity={0.78}
+                onPress={() => {
+                  lightTap();
+                  setThemeModalOpen(true);
+                }}
+                style={[
+                  styles.languageChipBtn,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border
+                  }
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Configure theme"
+              >
+                {themeMode === 'dark' ? (
+                  <Moon
+                    size={15}
+                    strokeWidth={2}
+                    color={isDark ? '#FBBF24' : '#4F46E5'}
+                  />
+                ) : themeMode === 'light' ? (
+                  <Sun size={15} strokeWidth={2} color="#D97706" />
+                ) : (
+                  <Monitor
+                    size={15}
+                    strokeWidth={2}
+                    color={isDark ? '#60A5FA' : DESIGN_TOKENS.primary}
+                  />
+                )}
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.languageChipText,
+                    { fontSize: rf(12), color: colors.textPrimary }
+                  ]}
+                >
+                  {themeMode === 'dark'
+                    ? 'Dark'
+                    : themeMode === 'light'
+                      ? 'Light'
+                      : 'System'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.78}
+                onPress={() => {
+                  lightTap();
+                  setLanguageModalOpen(true);
+                }}
+                style={[
+                  styles.languageChipBtn,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border
+                  }
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Configure language"
+              >
+                <Languages
+                  size={15}
+                  strokeWidth={2}
+                  color={isDark ? '#60A5FA' : DESIGN_TOKENS.primary}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.languageChipText,
+                    { fontSize: rf(12), color: colors.textPrimary }
+                  ]}
+                >
+                  {activeLanguageOption.shortLabel}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.78}
+                onPress={() =>
+                  navigateAndClose(() => navigation.navigate('ProfileSettings'))
                 }
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Open settings"
-            >
-              <Settings size={19} strokeWidth={1.9} color={colors.textPrimary} />
-            </TouchableOpacity>
+                style={[
+                  styles.bottomCircleBtn,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border
+                  }
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Open settings"
+              >
+                <Settings size={19} strokeWidth={1.9} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Animated.View>
+
+      <ModalSheet
+        visible={themeModalOpen}
+        onClose={() => setThemeModalOpen(false)}
+        title="Appearance Theme"
+      >
+        <View style={styles.langSheetList}>
+          {THEME_OPTIONS.map((option) => {
+            const selected = themeMode === option.value;
+            const iconColor = selected
+              ? DESIGN_TOKENS.primary
+              : colors.textSecondary;
+            return (
+              <TouchableOpacity
+                key={option.value}
+                activeOpacity={0.8}
+                onPress={() => {
+                  lightTap();
+                  setThemeMode(option.value);
+                  setThemeModalOpen(false);
+                  void profileService
+                    .updateMe({ preferredTheme: option.value })
+                    .then((updated) => updateProfile(updated))
+                    .catch(() => undefined);
+                }}
+                style={[
+                  styles.langOptionRow,
+                  {
+                    backgroundColor: selected
+                      ? isDark
+                        ? '#172554'
+                        : '#EFF6FF'
+                      : colors.surface,
+                    borderColor: selected ? DESIGN_TOKENS.primary : colors.border
+                  }
+                ]}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+              >
+                {option.value === 'dark' ? (
+                  <Moon size={18} strokeWidth={2} color={iconColor} />
+                ) : option.value === 'light' ? (
+                  <Sun size={18} strokeWidth={2} color={iconColor} />
+                ) : (
+                  <Monitor size={18} strokeWidth={2} color={iconColor} />
+                )}
+                <View style={styles.flexOne}>
+                  <Text
+                    style={[
+                      styles.langOptionTitle,
+                      { fontSize: rf(14.5), color: colors.textPrimary }
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.langOptionSub,
+                      { fontSize: rf(12), color: colors.textMuted }
+                    ]}
+                  >
+                    {option.sublabel}
+                  </Text>
+                </View>
+                {selected ? (
+                  <Check size={17} strokeWidth={2.3} color={DESIGN_TOKENS.primary} />
+                ) : null}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </ModalSheet>
+
+      <ModalSheet
+        visible={languageModalOpen}
+        onClose={() => setLanguageModalOpen(false)}
+        title="AI & Reply Language"
+      >
+        <View style={styles.langSheetList}>
+          {LANGUAGE_OPTIONS.map((option) => {
+            const selected = activeLanguageOption.code === option.code;
+            return (
+              <TouchableOpacity
+                key={option.code}
+                activeOpacity={0.8}
+                disabled={languageMutation.isPending}
+                onPress={() => {
+                  lightTap();
+                  languageMutation.mutate(option);
+                }}
+                style={[
+                  styles.langOptionRow,
+                  {
+                    backgroundColor: selected
+                      ? isDark
+                        ? '#172554'
+                        : '#EFF6FF'
+                      : colors.surface,
+                    borderColor: selected ? DESIGN_TOKENS.primary : colors.border
+                  }
+                ]}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+              >
+                <View style={styles.flexOne}>
+                  <Text
+                    style={[
+                      styles.langOptionTitle,
+                      { fontSize: rf(14.5), color: colors.textPrimary }
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.langOptionSub,
+                      { fontSize: rf(12), color: colors.textMuted }
+                    ]}
+                  >
+                    {option.sublabel}
+                  </Text>
+                </View>
+                {selected ? (
+                  <Check size={17} strokeWidth={2.3} color={DESIGN_TOKENS.primary} />
+                ) : null}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </ModalSheet>
     </Animated.View>
   );
 }
@@ -795,5 +1112,42 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center'
+  },
+  bottomActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6
+  },
+  languageChipBtn: {
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5
+  },
+  languageChipText: {
+    fontFamily: FONT_FAMILY.semibold
+  },
+  langSheetList: {
+    gap: 8,
+    paddingBottom: 8
+  },
+  langOptionRow: {
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12
+  },
+  langOptionTitle: {
+    fontFamily: FONT_FAMILY.semibold
+  },
+  langOptionSub: {
+    marginTop: 2,
+    fontFamily: FONT_FAMILY.regular
   }
 });

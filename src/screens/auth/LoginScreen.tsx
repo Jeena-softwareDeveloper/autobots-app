@@ -371,7 +371,7 @@ export function LoginScreen({ navigation }: Props): React.JSX.Element {
             { color: isDark ? colors.textMuted : '#64748B' }
           ]}
         >
-          Instant CRM sync · Secured by Jeenora AI
+          Instant CRM sync · Secured by Testing AI
         </Text>
       </View>
     </SafeAreaView>

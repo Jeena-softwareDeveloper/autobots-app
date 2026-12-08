@@ -309,9 +309,9 @@ export function AuthHubIllustration(): React.JSX.Element {
         ]}
       >
         <View style={styles.brandRow}>
-          <Text style={styles.brandJeen}>JEEN</Text>
-          <Text style={styles.brandO}>O</Text>
-          <Text style={styles.brandRa}>RA</Text>
+          <Text style={styles.brandJeen}>TEST</Text>
+          <Text style={styles.brandO}>I</Text>
+          <Text style={styles.brandRa}>NG</Text>
           <Text
             style={[
               styles.brandAi,

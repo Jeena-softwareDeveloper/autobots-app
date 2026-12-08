@@ -4,9 +4,9 @@ import { ArrowLeft, ArrowRight, Mail, X, Zap } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Keyboard,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -46,18 +46,6 @@ export function EmailLoginScreen({ navigation }: Props): React.JSX.Element {
 
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
-
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const subShow = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
-    const subHide = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
-    return () => {
-      subShow.remove();
-      subHide.remove();
-    };
-  }, []);
 
   const sendOtpMutation = useMutation({
     mutationFn: async (normalizedEmail: string) => {
@@ -236,131 +224,139 @@ export function EmailLoginScreen({ navigation }: Props): React.JSX.Element {
       </View>
 
       <KeyboardAvoidingView
-        style={styles.flexBody}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.flexOne}
+        behavior="padding"
       >
-        <View style={styles.centerContent}>
-          <View
-            style={[
-              styles.iconCard,
-              {
-                backgroundColor: isDark ? colors.elevated : '#FFFFFF',
-                borderColor: isDark ? colors.border : '#F1F5F9'
-              }
-            ]}
-          >
-            <View style={styles.envelopeWrap}>
-              <Mail size={26} strokeWidth={2} color="#0052CC" />
-              <View style={styles.envelopeGreenDot} />
-            </View>
-          </View>
-
-          <Text style={[styles.title, { color: titleColor }]}>
-            Sign in with Email
-          </Text>
-          <Text style={[styles.subtitle, { color: secondaryColor }]}>
-            We will send a 6-digit verification code to your{'\n'}work inbox.
-          </Text>
-
-          <View style={styles.formBlock}>
-            <Text style={[styles.label, { color: titleColor }]}>Work Email</Text>
-
+        <ScrollView
+          style={styles.flexOne}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+          overScrollMode="never"
+        >
+          <View style={styles.centerContent}>
             <View
               style={[
-                styles.inputPill,
-                { backgroundColor: surface, borderColor }
+                styles.iconCard,
+                {
+                  backgroundColor: isDark ? colors.elevated : '#FFFFFF',
+                  borderColor: isDark ? colors.border : '#F1F5F9'
+                }
               ]}
             >
-              <Mail size={17} strokeWidth={1.9} color={secondaryColor} />
-              <TextInput
-                value={email}
-                onChangeText={(text) => {
-                  setEmail(text);
-                  if (emailError) setEmailError(null);
-                }}
-                placeholder="you@company.com"
-                placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="email-address"
-                returnKeyType="done"
-                onSubmitEditing={handleContinue}
-                autoFocus
-                style={[styles.inputField, { color: titleColor }]}
-              />
-              {email.length > 0 ? (
-                <TouchableOpacity
-                  onPress={() => {
-                    setEmail('');
-                    setEmailError(null);
-                  }}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Clear email"
-                >
-                  <X size={16} strokeWidth={2} color={secondaryColor} />
-                </TouchableOpacity>
-              ) : null}
+              <View style={styles.envelopeWrap}>
+                <Mail size={26} strokeWidth={2} color="#0052CC" />
+                <View style={styles.envelopeGreenDot} />
+              </View>
             </View>
 
-            {emailError ? (
-              <Text style={styles.errorText}>{emailError}</Text>
-            ) : (
-              <View style={styles.helperRow}>
-                <Zap size={13} strokeWidth={2.2} color="#16A34A" />
-                <Text style={[styles.helperText, { color: secondaryColor }]}>
-                  Instant OTP · No password needed
-                </Text>
-              </View>
-            )}
+            <Text style={[styles.title, { color: titleColor }]}>
+              Sign in with Email
+            </Text>
+            <Text style={[styles.subtitle, { color: secondaryColor }]}>
+              We will send a 6-digit verification code to your{'\n'}work inbox.
+            </Text>
 
+            <View style={styles.formBlock}>
+              <Text style={[styles.label, { color: titleColor }]}>Work Email</Text>
+
+              <View
+                style={[
+                  styles.inputPill,
+                  { backgroundColor: surface, borderColor }
+                ]}
+              >
+                <Mail size={17} strokeWidth={1.9} color={secondaryColor} />
+                <TextInput
+                  value={email}
+                  onChangeText={(text) => {
+                    setEmail(text);
+                    if (emailError) setEmailError(null);
+                  }}
+                  placeholder="you@company.com"
+                  placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="email-address"
+                  returnKeyType="done"
+                  onSubmitEditing={handleContinue}
+                  style={[styles.inputField, { color: titleColor }]}
+                />
+                {email.length > 0 ? (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setEmail('');
+                      setEmailError(null);
+                    }}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear email"
+                  >
+                    <X size={16} strokeWidth={2} color={secondaryColor} />
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+
+              <View style={styles.statusSlot}>
+                {emailError ? (
+                  <Text style={styles.errorText}>{emailError}</Text>
+                ) : (
+                  <View style={styles.helperRow}>
+                    <Zap size={13} strokeWidth={2.2} color="#16A34A" />
+                    <Text style={[styles.helperText, { color: secondaryColor }]}>
+                      Instant OTP · No password needed
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              <TouchableOpacity
+                activeOpacity={0.88}
+                onPress={handleContinue}
+                disabled={isBusy}
+                style={styles.ctaButton}
+                accessibilityRole="button"
+              >
+                {sendOtpMutation.isPending ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Text style={styles.ctaButtonText}>Send Verification Code</Text>
+                    <ArrowRight size={17} strokeWidth={2.2} color="#FFFFFF" />
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          <View
+            style={[
+              styles.bottomFooter,
+              { paddingBottom: Math.max(insets.bottom, 16) + 6 }
+            ]}
+          >
             <TouchableOpacity
-              activeOpacity={0.88}
-              onPress={handleContinue}
+              activeOpacity={0.75}
               disabled={isBusy}
-              style={styles.ctaButton}
+              onPress={() => {
+                lightTap();
+                googleMutation.mutate();
+              }}
               accessibilityRole="button"
             >
-              {sendOtpMutation.isPending ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+              {googleMutation.isPending ? (
+                <ActivityIndicator size="small" color="#0052CC" />
               ) : (
-                <>
-                  <Text style={styles.ctaButtonText}>Send Verification Code</Text>
-                  <ArrowRight size={17} strokeWidth={2.2} color="#FFFFFF" />
-                </>
+                <Text style={styles.googleLink}>Use Google instead</Text>
               )}
             </TouchableOpacity>
+            <Text style={[styles.securedText, { color: secondaryColor }]}>
+              Secured by Testing AI
+            </Text>
           </View>
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
-
-      {!keyboardVisible ? (
-        <View
-          style={[
-            styles.bottomFooter,
-            { paddingBottom: Math.max(insets.bottom, 16) + 6 }
-          ]}
-        >
-          <TouchableOpacity
-            activeOpacity={0.75}
-            disabled={isBusy}
-            onPress={() => {
-              lightTap();
-              googleMutation.mutate();
-            }}
-            accessibilityRole="button"
-          >
-            {googleMutation.isPending ? (
-              <ActivityIndicator size="small" color="#0052CC" />
-            ) : (
-              <Text style={styles.googleLink}>Use Google instead</Text>
-            )}
-          </TouchableOpacity>
-          <Text style={[styles.securedText, { color: secondaryColor }]}>
-            Secured by Jeenora AI
-          </Text>
-        </View>
-      ) : null}
     </SafeAreaView>
   );
 }
@@ -407,15 +403,19 @@ const styles = StyleSheet.create({
     fontSize: rf(12.5),
     fontWeight: '700'
   },
-  flexBody: {
-    flex: 1,
+  flexOne: {
+    flex: 1
+  },
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: 'space-between'
   },
   centerContent: {
-    flex: 1,
+    flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 20
+    paddingHorizontal: 20,
+    paddingVertical: 16
   },
   iconCard: {
     width: 64,
@@ -482,11 +482,15 @@ const styles = StyleSheet.create({
     fontSize: rf(15),
     paddingVertical: 0
   },
+  statusSlot: {
+    minHeight: 24,
+    marginTop: 10,
+    justifyContent: 'center'
+  },
   helperRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    marginTop: 10,
     paddingLeft: 4
   },
   helperText: {
@@ -496,7 +500,6 @@ const styles = StyleSheet.create({
   errorText: {
     fontSize: rf(12.5),
     color: '#DC2626',
-    marginTop: 8,
     paddingLeft: 4
   },
   ctaButton: {
@@ -518,7 +521,8 @@ const styles = StyleSheet.create({
   bottomFooter: {
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 20
+    paddingHorizontal: 20,
+    paddingTop: 12
   },
   googleLink: {
     fontSize: rf(14),

@@ -16,6 +16,7 @@ export type JeenuIntent =
   | 'LIST_META_ADS'
   | 'CONNECT_APP'
   | 'ACTION_IDEAS'
+  | 'ASK_QUESTIONS'
   | 'UPDATE_SKILL';
 
 export interface MetaAdCampaignResult {
@@ -143,7 +144,48 @@ export type JeenuUiWidget =
           promptToExecute: string;
         }>;
       };
+    }
+  | {
+      type: 'TASK_MENU';
+      data: {
+        tasks: Array<{
+          key: string;
+          title: string;
+          subtitle: string;
+          prompt: string;
+          icon?: 'receipt' | 'wallet' | 'users' | 'chart' | 'rocket' | 'sparkles';
+        }>;
+        footerHint?: string;
+      };
+    }
+  | {
+      type: 'GUIDED_QUESTIONS';
+      data: GuidedQuestionsWidgetData;
     };
+
+export interface GuidedQuestionOption {
+  label: string;
+  value: string;
+}
+
+export interface GuidedQuestionItem {
+  id: string;
+  label: string;
+  type: 'choice' | 'text' | 'number';
+  required?: boolean;
+  placeholder?: string;
+  defaultValue?: string;
+  allowCustom?: boolean;
+  options?: GuidedQuestionOption[];
+}
+
+export interface GuidedQuestionsWidgetData {
+  workflowKey: string;
+  title: string;
+  subtitle?: string;
+  submitLabel?: string;
+  questions: GuidedQuestionItem[];
+}
 
 export interface JeenuApprovePayload {
   pendingActionId: string;

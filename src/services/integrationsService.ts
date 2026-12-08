@@ -25,6 +25,16 @@ export const integrationsService = {
     return response.data.data;
   },
 
+  async setAppActive(
+    appKey: string,
+    active: boolean
+  ): Promise<{ appKey: string; active: boolean }> {
+    const response = await apiClient.patch<
+      ApiSuccessResponse<{ appKey: string; active: boolean }>
+    >(`/integrations/${encodeURIComponent(appKey)}/active`, { active });
+    return response.data.data;
+  },
+
   async disconnectApp(appKey: string): Promise<{ disconnected: true }> {
     const response = await apiClient.delete<ApiSuccessResponse<{ disconnected: true }>>(
       `/integrations/${encodeURIComponent(appKey)}`

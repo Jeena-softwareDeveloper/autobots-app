@@ -26,11 +26,13 @@ export interface IntegrationCatalogItem {
   appKey: string;
   displayName: string;
   description: string;
+  logoUrl?: string | null;
   category: IntegrationCategory;
   authType: IntegrationAuthType;
   isEnabled: boolean;
   hasPlatformCredentials: boolean;
   connected: boolean;
+  skillEnabled?: boolean;
   externalAccountId: string | null;
   accountLabel: string | null;
   credentialFields: IntegrationCredentialField[];

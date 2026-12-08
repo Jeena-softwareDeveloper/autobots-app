@@ -17,6 +17,7 @@ import { UpiSetupModal } from '../../components/settings/UpiSetupModal';
 import { WorkspaceSwitcherSheet } from '../../components/settings/WorkspaceSwitcherSheet';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
+import { LANGUAGE_OPTIONS } from '../../constants/languageOptions';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import type { AppStackParamList } from '../../navigation/navigationTypes';
 import { profileService } from '../../services/profileService';
@@ -32,11 +33,6 @@ import { updateProfileSchema } from '../../validations/auth.validation';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'BusinessProfile'>;
 
-const LANGUAGE_OPTIONS: Array<{ value: PreferredLanguage; label: string }> = [
-  { value: 'ta', label: 'Tamil (தமிழ்)' },
-  { value: 'en', label: 'English' }
-];
-
 export function BusinessProfileScreen({
   navigation
 }: Props): React.JSX.Element {
@@ -51,7 +47,7 @@ export function BusinessProfileScreen({
   const [fullName, setFullName] = useState(profile?.fullName ?? '');
   const [email, setEmail] = useState(profile?.email ?? '');
   const [preferredLanguage, setPreferredLanguage] = useState<PreferredLanguage>(
-    profile?.preferredLanguage ?? 'ta'
+    profile?.preferredLanguage ?? 'auto'
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -226,14 +222,14 @@ export function BusinessProfileScreen({
             </Text>
             <View style={styles.langRow}>
               {LANGUAGE_OPTIONS.map((opt) => {
-                const active = preferredLanguage === opt.value;
+                const active = preferredLanguage === opt.code;
                 return (
                   <TouchableOpacity
-                    key={opt.value}
+                    key={opt.code}
                     activeOpacity={0.8}
                     onPress={() => {
                       lightTap();
-                      setPreferredLanguage(opt.value);
+                      setPreferredLanguage(opt.code);
                     }}
                     style={[
                       styles.langPill,
@@ -318,16 +314,17 @@ const styles = StyleSheet.create({
   },
   langRow: {
     flexDirection: 'row',
-    gap: 10
+    flexWrap: 'wrap',
+    gap: 8
   },
   langPill: {
-    flex: 1,
-    height: 46,
-    borderRadius: 12,
+    minHeight: 40,
+    borderRadius: 999,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 12
+    paddingHorizontal: 14,
+    paddingVertical: 8
   },
   langText: {
     fontFamily: FONT_FAMILY.semibold
