@@ -2,7 +2,6 @@ import { CheckCircle2, ClipboardList, Sparkles } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import {
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -264,12 +263,7 @@ export function GuidedQuestionsCard({
           </View>
         }
       >
-        <ScrollView
-          style={styles.modalScroll}
-          contentContainerStyle={styles.modalBody}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
+        <View style={styles.modalBody}>
           {subtitle ? (
             <Text
               style={[
@@ -357,7 +351,7 @@ export function GuidedQuestionsCard({
               </View>
             );
           })}
-        </ScrollView>
+        </View>
       </ModalSheet>
     </>
   );

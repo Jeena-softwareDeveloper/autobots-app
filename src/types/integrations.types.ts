@@ -31,6 +31,8 @@ export interface IntegrationCatalogItem {
   authType: IntegrationAuthType;
   isEnabled: boolean;
   hasPlatformCredentials: boolean;
+  isSuggested?: boolean;
+  suggestionRank?: number | null;
   connected: boolean;
   skillEnabled?: boolean;
   externalAccountId: string | null;

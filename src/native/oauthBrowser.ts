@@ -10,11 +10,18 @@ export interface OAuthLaunchResult {
 }
 
 export async function launchOAuthFlow(
-  authorizationUrl: string,
+  authorizationUrl?: string | null,
   redirectPath = 'oauth/callback'
 ): Promise<OAuthLaunchResult> {
+  const safeUrl = typeof authorizationUrl === 'string' ? authorizationUrl.trim() : '';
+  if (!/^https?:\/\//i.test(safeUrl)) {
+    return {
+      status: 'error',
+      reason: 'Missing or invalid OAuth authorization URL from server'
+    };
+  }
   const redirectUrl = `${env.APP_SCHEME}://${redirectPath}`;
-  const result = await WebBrowser.openAuthSessionAsync(authorizationUrl, redirectUrl);
+  const result = await WebBrowser.openAuthSessionAsync(safeUrl, redirectUrl);
 
   if (result.type !== 'success' || !result.url) {
     return { status: 'cancelled' };

@@ -129,8 +129,10 @@ export function ProfileSettingsScreen({ route }: Props): React.JSX.Element {
       queryClient.invalidateQueries({ queryKey: ['bot-config', activeTenantId] });
       queryClient.invalidateQueries({ queryKey: ['integrations-catalog', activeTenantId] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-summary', activeTenantId] });
+      queryClient.invalidateQueries({ queryKey: ['jeenu-quick-actions', activeTenantId] });
+      queryClient.invalidateQueries({ queryKey: ['tenant-skills', activeTenantId] });
       setEditBusinessOpen(false);
-      showToast({ type: 'success', message: 'Business profile & shop skills updated' });
+      showToast({ type: 'success', message: 'Business profile & AI workspace updated' });
     },
     onError: (error: Error) => {
       errorPulse();
@@ -455,30 +457,25 @@ export function ProfileSettingsScreen({ route }: Props): React.JSX.Element {
           </View>
         }
       >
-        <ScrollView
-          style={styles.editModalScroll}
-          contentContainerStyle={styles.editModalBody}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
+        <View style={styles.editModalBody}>
           <Input
-            label="Business / Shop Name"
+            label="Business Name"
             value={editBusinessName}
             onChangeText={setEditBusinessName}
-            placeholder="Sri Murugan Maligai"
+            placeholder="Enter your business name"
           />
           <Input
             label="Business Category"
             value={editCategory}
             onChangeText={setEditCategory}
-            placeholder="Grocery & Retail"
+            placeholder="e.g. Finance, Retail, Clinic, Agency"
           />
           <Input
             label="Business Description"
             value={editBusinessDetails}
             onChangeText={setEditBusinessDetails}
-            placeholder="What you sell or service (e.g. Tyre puncture, tubeless repair, 24x7 roadside service)"
-            helperText="Tailors AI skills and app suggestions for your shop"
+            placeholder="What your business offers (products, services, service area)"
+            helperText="Tailors AI skills, quick actions, and app suggestions in the database"
             multiline
             numberOfLines={3}
           />
@@ -486,7 +483,7 @@ export function ProfileSettingsScreen({ route }: Props): React.JSX.Element {
             label="City"
             value={editCity}
             onChangeText={setEditCity}
-            placeholder="Madurai"
+            placeholder="Enter your city"
           />
           <Input
             label="GSTIN (Optional)"
@@ -495,7 +492,7 @@ export function ProfileSettingsScreen({ route }: Props): React.JSX.Element {
             autoCapitalize="characters"
             placeholder="33AABCS1429B1Z1"
           />
-        </ScrollView>
+        </View>
       </ModalSheet>
 
       <WorkspaceSwitcherSheet
@@ -679,9 +676,6 @@ const styles = StyleSheet.create({
   },
   logoutText: {
     fontFamily: FONT_FAMILY.semibold
-  },
-  editModalScroll: {
-    maxHeight: 430
   },
   editModalBody: {
     gap: 12,

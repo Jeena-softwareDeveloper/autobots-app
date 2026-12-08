@@ -53,6 +53,16 @@ export interface JeenuChatPayload {
   history?: JeenuChatHistoryMessage[];
 }
 
+export interface ConnectAppAlternative {
+  appKey: string;
+  displayName: string;
+  description: string;
+  category?: string;
+  authType: IntegrationAuthType;
+  hasPlatformCredentials: boolean;
+  connected?: boolean;
+}
+
 export type JeenuUiWidget =
   | {
       type: 'DASHBOARD_SUMMARY';
@@ -129,6 +139,8 @@ export type JeenuUiWidget =
         authType: IntegrationAuthType;
         hasPlatformCredentials: boolean;
         requestedGoal: string | null;
+        searchQuery?: string | null;
+        alternatives?: ConnectAppAlternative[];
         connectEndpoint: string;
       };
     }
@@ -202,4 +214,16 @@ export interface JeenuChatResult {
   replyText: string;
   intent: JeenuIntent;
   uiWidget: JeenuUiWidget | null;
+}
+
+export interface JeenuQuickAction {
+  key: string;
+  label: string;
+  prompt: string;
+  iconKind: 'ads' | 'dot' | 'spark';
+}
+
+export interface JeenuQuickActionsResult {
+  businessName: string;
+  actions: JeenuQuickAction[];
 }

@@ -230,6 +230,7 @@ export function VoiceBillingScreen({
       <FlatList
         data={invoices}
         keyExtractor={(item) => item.id}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.listContent,
           { backgroundColor: colors.surface }
@@ -348,6 +349,7 @@ export function VoiceBillingScreen({
   return (
     <ScreenWrapper
       edges={['top']}
+      keyboardAvoiding
       noPadding
       header={
         <AppHeader

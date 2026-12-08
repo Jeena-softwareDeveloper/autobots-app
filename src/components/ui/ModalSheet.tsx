@@ -1,12 +1,15 @@
 import { X } from 'lucide-react-native';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -32,8 +35,38 @@ export function ModalSheet({
   footer
 }: ModalSheetProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    if (!visible) {
+      setKeyboardHeight(0);
+      return;
+    }
+
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      setKeyboardHeight(event.endCoordinates?.height ?? 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [visible]);
+
+  const effectiveKeyboardInset = Platform.OS === 'android' ? keyboardHeight : 0;
+  const maxSheetHeight = Math.max(
+    260,
+    Math.floor(windowHeight - effectiveKeyboardInset - Math.max(insets.top, 20))
+  );
 
   return (
     <Modal
@@ -48,6 +81,7 @@ export function ModalSheet({
         style={[
           styles.backdrop,
           {
+            paddingBottom: effectiveKeyboardInset,
             backgroundColor: isDark
               ? 'rgba(0, 0, 0, 0.48)'
               : 'rgba(15, 23, 42, 0.14)'
@@ -57,7 +91,10 @@ export function ModalSheet({
         <TouchableOpacity
           activeOpacity={1}
           style={styles.dismissArea}
-          onPress={onClose}
+          onPress={() => {
+            Keyboard.dismiss();
+            onClose();
+          }}
           accessibilityRole="button"
           accessibilityLabel="Close sheet"
         />
@@ -65,9 +102,13 @@ export function ModalSheet({
           style={[
             styles.sheet,
             {
+              maxHeight: maxSheetHeight,
               backgroundColor: colors.surface,
               borderColor: colors.border,
-              paddingBottom: footer ? 0 : Math.max(insets.bottom, 14)
+              paddingBottom:
+                footer || effectiveKeyboardInset > 0
+                  ? 0
+                  : Math.max(insets.bottom, 14)
             }
           ]}
         >
@@ -99,6 +140,7 @@ export function ModalSheet({
               activeOpacity={0.74}
               onPress={() => {
                 lightTap();
+                Keyboard.dismiss();
                 onClose();
               }}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -113,8 +155,28 @@ export function ModalSheet({
             </TouchableOpacity>
           </View>
 
-          <View style={styles.body}>{children}</View>
-          {footer ? <SafeBottomContainer>{footer}</SafeBottomContainer> : null}
+          <ScrollView
+            style={styles.bodyScroll}
+            contentContainerStyle={[
+              styles.body,
+              effectiveKeyboardInset > 0 ? styles.bodyKeyboardOpen : undefined
+            ]}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            showsVerticalScrollIndicator={false}
+            nestedScrollEnabled
+          >
+            {children}
+          </ScrollView>
+          {footer ? (
+            <SafeBottomContainer
+              style={
+                effectiveKeyboardInset > 0 ? styles.footerKeyboardOpen : undefined
+              }
+            >
+              {footer}
+            </SafeBottomContainer>
+          ) : null}
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -168,8 +230,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexShrink: 0
   },
+  bodyScroll: {
+    flexGrow: 0,
+    flexShrink: 1
+  },
   body: {
     paddingHorizontal: 20,
-    paddingVertical: 16
+    paddingTop: 16,
+    paddingBottom: 16
+  },
+  bodyKeyboardOpen: {
+    paddingBottom: 14
+  },
+  footerKeyboardOpen: {
+    paddingBottom: 10
   }
 });

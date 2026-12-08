@@ -2,7 +2,6 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { AppsScreenParams } from '../screens/apps/AppsScreen';
 import type { BotActivityChannel } from '../types/activities.types';
 import type { LeadStatus } from '../types/lead.types';
-import type { OAuthProvider } from '../types/tenant.types';
 
 export type AuthStackParamList = {
   Login: undefined;
@@ -41,12 +40,6 @@ export type AppStackParamList = {
   ProfileSettings: undefined;
   BusinessProfile: undefined;
   BotConfig: undefined;
-  OAuthConnections:
-    | {
-        provider?: OAuthProvider;
-        status?: string;
-      }
-    | undefined;
   KnowledgeBase: undefined;
   TenantSkills: undefined;
   SkillDetail: {

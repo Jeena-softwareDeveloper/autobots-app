@@ -11,7 +11,6 @@ import { BotConfigScreen } from '../screens/settings/BotConfigScreen';
 import { BusinessProfileScreen } from '../screens/settings/BusinessProfileScreen';
 import { BotActivityDetailScreen } from '../screens/dashboard/BotActivityDetailScreen';
 import { KnowledgeBaseScreen } from '../screens/settings/KnowledgeBaseScreen';
-import { OAuthConnectionsScreen } from '../screens/settings/OAuthConnectionsScreen';
 import { ProfileSettingsScreen } from '../screens/settings/ProfileSettingsScreen';
 import { SkillDetailScreen } from '../screens/settings/SkillDetailScreen';
 import { SubscriptionPlansScreen } from '../screens/settings/SubscriptionPlansScreen';
@@ -76,7 +75,6 @@ export function RootNavigator(): React.JSX.Element {
       <AppStack.Screen name="ProfileSettings" component={ProfileSettingsScreen} />
       <AppStack.Screen name="BusinessProfile" component={BusinessProfileScreen} />
       <AppStack.Screen name="BotConfig" component={BotConfigScreen} />
-      <AppStack.Screen name="OAuthConnections" component={OAuthConnectionsScreen} />
       <AppStack.Screen name="KnowledgeBase" component={KnowledgeBaseScreen} />
       <AppStack.Screen name="TenantSkills" component={TenantSkillsScreen} />
       <AppStack.Screen name="SkillDetail" component={SkillDetailScreen} />

@@ -7,7 +7,7 @@ export const appLinking: LinkingOptions<AppStackParamList> = {
   prefixes: [Linking.createURL('/'), `${env.APP_SCHEME}://`],
   config: {
     screens: {
-      OAuthConnections: 'oauth/callback',
+      Apps: 'oauth/callback',
       SubscriptionPlans: 'subscription/callback'
     }
   }

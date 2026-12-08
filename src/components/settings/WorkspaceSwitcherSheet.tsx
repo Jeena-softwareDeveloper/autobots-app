@@ -1,6 +1,6 @@
 import { Building2, Check, Plus } from 'lucide-react-native';
 import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { lightTap } from '../../native/haptics';
 import { useTenantStore } from '../../store/tenantStore';
 import { useResponsiveScale } from '../../theme/responsive';
@@ -47,8 +47,7 @@ export function WorkspaceSwitcherSheet({
         ) : undefined
       }
     >
-      <ScrollView style={styles.listScroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.listWrap}>
+      <View style={styles.listWrap}>
           {tenants.map((tenant) => {
             const isActive = tenant.id === activeTenantId;
             return (
@@ -118,16 +117,12 @@ export function WorkspaceSwitcherSheet({
               </TouchableOpacity>
             );
           })}
-        </View>
-      </ScrollView>
+      </View>
     </ModalSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  listScroll: {
-    maxHeight: 340
-  },
   listWrap: {
     gap: 10
   },

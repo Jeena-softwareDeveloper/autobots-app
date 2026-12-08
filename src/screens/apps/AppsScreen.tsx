@@ -55,6 +55,8 @@ type FilterChipKey =
 export interface AppsScreenParams {
   focusAppKey?: string;
   autoConnect?: boolean;
+  initialSearch?: string;
+  searchTrigger?: number;
 }
 
 export interface AppsScreenProps {
@@ -86,6 +88,56 @@ function matchesFilterChip(category: IntegrationCategory, chip: FilterChipKey): 
   }
 }
 
+const APP_SEARCH_SYNONYMS: Array<{ triggers: RegExp; keys: string[]; keywords: string[] }> = [
+  {
+    triggers: /\b(payment|payments|gateway|checkout|upi|razorpay|stripe|cashfree|mollie)\b/i,
+    keys: ['razorpay', 'cashfree-payments', 'stripe', 'mollie', 'lemon-squeezy', 'square', 'paypal', 'sardis'],
+    keywords: ['payment', 'payments', 'gateway', 'checkout']
+  },
+  {
+    triggers: /\b(call|calls|calling|voice|phone|telephony|autocall|vapi|bland|retell|twilio)\b/i,
+    keys: ['autocalls', 'vapi', 'bland-ai', 'retell-ai', 'famulor', 'kallabot-ai', 'openmic-ai', 'twilio', 'telnyx', 'krisp-call', 'aircall', 'elevenlabs'],
+    keywords: ['call', 'calls', 'calling', 'voice', 'phone']
+  },
+  {
+    triggers: /\b(email|mail|smtp|gmail|resend|sendgrid)\b/i,
+    keys: ['gmail', 'resend', 'sendgrid', 'mailgun', 'mailchimp', 'postmark'],
+    keywords: ['email', 'mail', 'smtp', 'newsletter']
+  },
+  {
+    triggers: /\b(crm|hubspot|zoho|salesforce|pipedrive)\b/i,
+    keys: ['hubspot', 'bigin-by-zoho', 'zoho-crm', 'pipedrive', 'salesforce'],
+    keywords: ['crm', 'deals', 'pipeline']
+  }
+];
+
+function matchesAppSearch(item: IntegrationCatalogItem, rawSearch: string): boolean {
+  const normalizedSearch = rawSearch.trim().toLowerCase();
+  if (!normalizedSearch) {
+    return true;
+  }
+
+  const keyLower = item.appKey.toLowerCase();
+  const hay = `${keyLower} ${item.displayName.toLowerCase()} ${item.category.toLowerCase()} ${item.description.toLowerCase()}`;
+  if (hay.includes(normalizedSearch)) {
+    return true;
+  }
+
+  for (const group of APP_SEARCH_SYNONYMS) {
+    if (group.triggers.test(normalizedSearch)) {
+      if (group.keys.includes(keyLower) || group.keywords.some((kw) => hay.includes(kw))) {
+        return true;
+      }
+    }
+  }
+
+  const tokens = normalizedSearch.split(/[\s,]+/).filter((t) => t.length >= 2);
+  if (tokens.length > 1) {
+    return tokens.every((t) => hay.includes(t));
+  }
+  return false;
+}
+
 export function AppsScreen({
   embedded = false
 }: AppsScreenProps = {}): React.JSX.Element {
@@ -101,9 +153,11 @@ export function AppsScreen({
 
   const focusAppKey = route.params?.focusAppKey;
   const autoConnectRequested = route.params?.autoConnect ?? false;
+  const initialSearch = route.params?.initialSearch;
+  const searchTrigger = route.params?.searchTrigger;
 
   const [selectedChip, setSelectedChip] = useState<FilterChipKey>('SUGGESTIONS');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialSearch ?? '');
   const [busyAppKey, setBusyAppKey] = useState<string | null>(null);
   const [apiModalApp, setApiModalApp] = useState<IntegrationCatalogItem | null>(null);
   const [apiFieldValues, setApiFieldValues] = useState<Record<string, string>>({});
@@ -155,7 +209,13 @@ export function AppsScreen({
     };
   }, [invalidateIntegrationQueries]);
 
-  const apps = catalogQuery.data ?? [];
+  const apps = useMemo(
+    () =>
+      (catalogQuery.data ?? []).filter(
+        (item) => item.connected || (item.isEnabled && item.hasPlatformCredentials)
+      ),
+    [catalogQuery.data]
+  );
   const connectedCount = useMemo(
     () => apps.filter((item) => item.connected).length,
     [apps]
@@ -192,7 +252,10 @@ export function AppsScreen({
 
         const authUrl = res.authUrl || res.authorizationUrl;
         pendingOAuthReturnRef.current = true;
-        const result = await launchOAuthFlow(authUrl);
+        const result = await launchOAuthFlow(
+          authUrl,
+          item.appKey === 'whatsapp' ? 'oauth/whatsapp' : 'oauth/callback'
+        );
         pendingOAuthReturnRef.current = false;
         await invalidateIntegrationQueries();
 
@@ -252,6 +315,13 @@ export function AppsScreen({
     },
     [handleConnectOAuth, openApiKeyModal]
   );
+
+  useEffect(() => {
+    if (initialSearch && initialSearch.trim().length > 0) {
+      setSelectedChip('ALL');
+      setSearchQuery(initialSearch.trim());
+    }
+  }, [initialSearch, searchTrigger]);
 
   useEffect(() => {
     if (!focusAppKey || apps.length === 0) {
@@ -387,20 +457,15 @@ export function AppsScreen({
   );
 
   const filteredApps = useMemo(() => {
-    const normalizedSearch = searchQuery.toLowerCase();
+    const trimmedSearch = searchQuery.trim();
     const baseList =
-      selectedChip === 'SUGGESTIONS'
+      selectedChip === 'SUGGESTIONS' && !trimmedSearch
         ? suggestedApps
-        : apps.filter((item) => matchesFilterChip(item.category, selectedChip));
+        : (selectedChip === 'SUGGESTIONS' ? apps : apps.filter((item) => matchesFilterChip(item.category, selectedChip)));
 
-    const list = !normalizedSearch
+    const list = !trimmedSearch
       ? baseList
-      : baseList.filter(
-          (item) =>
-            item.displayName.toLowerCase().includes(normalizedSearch) ||
-            item.description.toLowerCase().includes(normalizedSearch) ||
-            item.appKey.toLowerCase().includes(normalizedSearch)
-        );
+      : baseList.filter((item) => matchesAppSearch(item, trimmedSearch));
 
     if (!focusAppKey) {
       return list;

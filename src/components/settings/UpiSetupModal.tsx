@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { errorPulse, successPulse } from '../../native/haptics';
 import { tenantService } from '../../services/tenantService';
 import { useTenantStore } from '../../store/tenantStore';
@@ -139,12 +139,7 @@ export function UpiSetupModal({
 
   return (
     <ModalSheet visible={visible} onClose={onClose} title="Direct UPI & Bank Details">
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        style={styles.scrollArea}
-      >
-        <View style={styles.container}>
+      <View style={styles.container}>
           <View style={styles.fieldGroup}>
             <Text style={labelStyle}>UPI ID (Optional)</Text>
             <TextInput
@@ -269,8 +264,7 @@ export function UpiSetupModal({
               style={styles.flexOne}
             />
           </View>
-        </View>
-      </ScrollView>
+      </View>
     </ModalSheet>
   );
 }
@@ -278,9 +272,6 @@ export function UpiSetupModal({
 const styles = StyleSheet.create({
   flexOne: {
     flex: 1
-  },
-  scrollArea: {
-    maxHeight: 440
   },
   container: {
     gap: 12,

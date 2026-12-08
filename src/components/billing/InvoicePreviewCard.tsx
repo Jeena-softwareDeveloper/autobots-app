@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
-import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
 import { COLORS } from '../../config/theme';
 import {
   fetchNormalizedIndianContacts,
@@ -193,7 +193,7 @@ export function InvoicePreviewCard({
       }
     >
       {pickingContact ? (
-        <ScrollView style={{ maxHeight: 340 }}>
+        <View>
           {contacts.map((contact) => (
             <TouchableOpacity
               key={contact.id}
@@ -209,9 +209,9 @@ export function InvoicePreviewCard({
               <Text className="font-sans text-xs text-secondary">{contact.phone}</Text>
             </TouchableOpacity>
           ))}
-        </ScrollView>
+        </View>
       ) : (
-        <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
+        <View>
           {draft?.rawVoiceTranscript ? (
             <View className="mb-3 rounded-2xl border border-jeenu-primary/25 bg-jeenu-mint p-3">
               <Text className="font-sans-semibold text-[11px] text-jeenu-deep">
@@ -305,7 +305,7 @@ export function InvoicePreviewCard({
               </Text>
             </View>
           </View>
-        </ScrollView>
+        </View>
       )}
     </ModalSheet>
   );

@@ -51,6 +51,7 @@ import {
 const INDUSTRIES = [
   'Wholesale & Trading',
   'Retail & Kirana',
+  'Finance & Loan Services',
   'Manufacturing',
   'Textiles & Apparel',
   'Services & Agency',

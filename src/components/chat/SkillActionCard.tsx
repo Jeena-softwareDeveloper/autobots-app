@@ -36,7 +36,11 @@ import { CARD_ELEVATION, DESIGN_TOKENS } from '../../theme/tokens';
 import { useAppTheme } from '../../theme/useAppTheme';
 import type { Invoice, VoiceParseDraft } from '../../types/billing.types';
 import type { IntegrationAuthType } from '../../types/integrations.types';
-import type { GuidedQuestionItem, MetaAdCampaignResult } from '../../types/jeenu.types';
+import type {
+  ConnectAppAlternative,
+  GuidedQuestionItem,
+  MetaAdCampaignResult
+} from '../../types/jeenu.types';
 import type { Lead } from '../../types/lead.types';
 import type { RecoveryDueItem } from '../../types/recovery.types';
 import type { DashboardSummary } from '../../types/tenant.types';
@@ -112,6 +116,8 @@ export type SkillCardData =
       authType: IntegrationAuthType;
       hasPlatformCredentials: boolean;
       requestedGoal: string | null;
+      searchQuery?: string | null;
+      alternatives?: ConnectAppAlternative[];
     }
   | {
       skill: 'actionIdeas';
@@ -147,7 +153,7 @@ export interface SkillActionCardProps {
   onOpenInvoice: (invoiceId: string) => void;
   onOpenDues: () => void;
   onOpenConnections: () => void;
-  onOpenApps?: (appKey?: string, autoConnect?: boolean) => void;
+  onOpenApps?: (appKey?: string, autoConnect?: boolean, searchQuery?: string) => void;
   onRunPrompt?: (prompt: string) => void;
   onMutationComplete?: () => void;
 }
@@ -240,29 +246,43 @@ export function SkillActionCard({
   const [metaAdBusy, setMetaAdBusy] = useState(false);
   const [connectAppBusy, setConnectAppBusy] = useState(false);
   const [connectAppConnected, setConnectAppConnected] = useState(false);
+  const [busyOptionKey, setBusyOptionKey] = useState<string | null>(null);
+  const [connectedOptionKeys, setConnectedOptionKeys] = useState<Record<string, boolean>>({});
   const [socialPostBusy, setSocialPostBusy] = useState(false);
   const [socialPostApproved, setSocialPostApproved] = useState(false);
 
   if (data.skill === 'connectApp') {
-    const handleQuickConnect = async (): Promise<void> => {
-      if (connectAppBusy || connectAppConnected) {
+    const alternatives = data.alternatives ?? [];
+    const hasMultipleOptions = alternatives.length > 1;
+    const filterTerm = data.searchQuery ?? data.displayName;
+
+    const handleQuickConnectOption = async (target: {
+      appKey: string;
+      displayName: string;
+      authType: IntegrationAuthType;
+    }): Promise<void> => {
+      if (busyOptionKey || connectAppBusy) {
         return;
       }
       lightTap();
-      if (data.authType !== 'OAUTH2') {
+      if (target.authType !== 'OAUTH2') {
         if (onOpenApps) {
-          onOpenApps(data.appKey, true);
+          onOpenApps(target.appKey, true, filterTerm);
         } else {
           onOpenConnections();
         }
         return;
       }
 
+      setBusyOptionKey(target.appKey);
       setConnectAppBusy(true);
       try {
-        const res = await integrationsService.connectApp(data.appKey);
+        const res = await integrationsService.connectApp(target.appKey);
         if (res.mode === 'CONNECTED') {
-          setConnectAppConnected(true);
+          setConnectedOptionKeys((prev) => ({ ...prev, [target.appKey]: true }));
+          if (target.appKey === data.appKey) {
+            setConnectAppConnected(true);
+          }
           successPulse();
           void queryClient.invalidateQueries({
             queryKey: ['integrations-catalog', activeTenantId]
@@ -270,7 +290,7 @@ export function SkillActionCard({
           onMutationComplete?.();
           showToast({
             type: 'success',
-            message: `${data.displayName} connected successfully`
+            message: `${target.displayName} connected successfully`
           });
           if (data.requestedGoal && onRunPrompt) {
             onRunPrompt(data.requestedGoal);
@@ -278,17 +298,23 @@ export function SkillActionCard({
           return;
         }
 
-        const result = await launchOAuthFlow(res.authUrl || res.authorizationUrl);
+        const result = await launchOAuthFlow(
+          res.authUrl || res.authorizationUrl,
+          target.appKey === 'whatsapp' ? 'oauth/whatsapp' : 'oauth/callback'
+        );
         void queryClient.invalidateQueries({
           queryKey: ['integrations-catalog', activeTenantId]
         });
         if (result.status === 'connected') {
-          setConnectAppConnected(true);
+          setConnectedOptionKeys((prev) => ({ ...prev, [target.appKey]: true }));
+          if (target.appKey === data.appKey) {
+            setConnectAppConnected(true);
+          }
           successPulse();
           onMutationComplete?.();
           showToast({
             type: 'success',
-            message: `${data.displayName} connected successfully`
+            message: `${target.displayName} connected successfully`
           });
           if (data.requestedGoal && onRunPrompt) {
             onRunPrompt(data.requestedGoal);
@@ -297,7 +323,7 @@ export function SkillActionCard({
           errorPulse();
           showToast({
             type: 'error',
-            message: result.reason ?? `Unable to connect ${data.displayName}`
+            message: result.reason ?? `Unable to connect ${target.displayName}`
           });
         }
       } catch (error) {
@@ -307,12 +333,171 @@ export function SkillActionCard({
           message:
             error instanceof Error
               ? error.message
-              : `Unable to start ${data.displayName} connection`
+              : `Unable to start ${target.displayName} connection`
         });
       } finally {
+        setBusyOptionKey(null);
         setConnectAppBusy(false);
       }
     };
+
+    if (hasMultipleOptions) {
+      const categoryLabel =
+        data.searchQuery === 'payment'
+          ? 'Choose Payment App'
+          : data.searchQuery === 'calling'
+            ? 'Choose Calling App'
+            : data.searchQuery === 'email'
+              ? 'Choose Email App'
+              : data.searchQuery === 'crm'
+                ? 'Choose CRM App'
+                : 'Choose App to Connect';
+
+      return (
+        <View
+          style={cardSurfaceStyle}
+          className="mt-2 gap-3 rounded-2xl border p-3.5"
+        >
+          <View className="flex-row items-center justify-between gap-2">
+            <View className="flex-1 flex-row items-center gap-2">
+              <View
+                style={{ backgroundColor: softBlueBg }}
+                className="h-8 w-8 items-center justify-center rounded-lg"
+              >
+                <Plug size={16} strokeWidth={2} color={isDark ? '#60A5FA' : DESIGN_TOKENS.primary} />
+              </View>
+              <Text
+                numberOfLines={1}
+                style={{ fontSize: 13.5, fontWeight: '700', color: colors.textPrimary }}
+                className="flex-1"
+              >
+                {categoryLabel}
+              </Text>
+            </View>
+            <View
+              style={{ backgroundColor: softBlueBg }}
+              className="rounded-full px-2.5 py-0.5"
+            >
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: '700',
+                  color: isDark ? '#93C5FD' : '#1D4ED8'
+                }}
+              >
+                {alternatives.length} Options
+              </Text>
+            </View>
+          </View>
+
+          <Text style={{ fontSize: 12, lineHeight: 17, color: colors.textSecondary }}>
+            Pick whichever platform you prefer below, or filter all matching apps in Apps.
+          </Text>
+
+          <View className="gap-2">
+            {alternatives.map((opt) => {
+              const isConnected = Boolean(opt.connected || connectedOptionKeys[opt.appKey]);
+              const isBusy = busyOptionKey === opt.appKey;
+              return (
+                <View
+                  key={opt.appKey}
+                  style={nestedBoxStyle}
+                  className="flex-row items-center gap-2.5 rounded-xl border px-3 py-2.5"
+                >
+                  <View className="flex-1 gap-0.5">
+                    <View className="flex-row items-center gap-1.5">
+                      <Text
+                        numberOfLines={1}
+                        style={{ fontSize: 13, fontWeight: '700', color: colors.textPrimary }}
+                      >
+                        {opt.displayName}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 10,
+                          fontWeight: '600',
+                          color: colors.textMuted
+                        }}
+                      >
+                        • {opt.authType === 'OAUTH2' ? '1-Tap OAuth' : 'API Key'}
+                      </Text>
+                    </View>
+                    <Text
+                      numberOfLines={1}
+                      style={{ fontSize: 11.5, color: colors.textSecondary }}
+                    >
+                      {opt.description}
+                    </Text>
+                  </View>
+
+                  {isConnected ? (
+                    <View
+                      style={{ backgroundColor: softGreenBg }}
+                      className="flex-row items-center gap-1 rounded-lg px-2.5 py-1.5"
+                    >
+                      <CheckCircle2 size={13} strokeWidth={2.2} color={softGreenText} />
+                      <Text
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: '700',
+                          color: softGreenText
+                        }}
+                      >
+                        Connected
+                      </Text>
+                    </View>
+                  ) : (
+                    <Pressable
+                      onPress={() => void handleQuickConnectOption(opt)}
+                      disabled={connectAppBusy}
+                      className="min-h-[34px] flex-row items-center justify-center gap-1 rounded-lg bg-[#2563EB] px-3"
+                      accessibilityRole="button"
+                    >
+                      {isBusy ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <>
+                          <ArrowUpRight size={13} strokeWidth={2} color="#FFFFFF" />
+                          <Text style={{ fontSize: 12, fontWeight: '600' }} className="text-white">
+                            {opt.authType === 'OAUTH2' ? 'Connect' : 'Add Key'}
+                          </Text>
+                        </>
+                      )}
+                    </Pressable>
+                  )}
+                </View>
+              );
+            })}
+          </View>
+
+          <Pressable
+            onPress={() => {
+              lightTap();
+              if (onOpenApps) {
+                onOpenApps(data.appKey, false, filterTerm);
+              } else {
+                onOpenConnections();
+              }
+            }}
+            style={nestedBoxStyle}
+            className="min-h-[40px] flex-row items-center justify-center gap-1.5 rounded-xl border px-3.5"
+            accessibilityRole="button"
+          >
+            <Compass size={14} strokeWidth={2} color={colors.textPrimary} />
+            <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.textPrimary }}>
+              Filter All "{data.searchQuery ?? data.displayName}" in Apps
+            </Text>
+          </Pressable>
+        </View>
+      );
+    }
+
+    const handleQuickConnect = (): Promise<void> =>
+      handleQuickConnectOption({
+        appKey: data.appKey,
+        displayName: data.displayName,
+        authType: data.authType
+      });
 
     return (
       <View
@@ -381,7 +566,7 @@ export function SkillActionCard({
               onPress={() => {
                 lightTap();
                 if (onOpenApps) {
-                  onOpenApps(data.appKey, false);
+                  onOpenApps(data.appKey, false, filterTerm);
                 } else {
                   onOpenConnections();
                 }

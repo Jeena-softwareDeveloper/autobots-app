@@ -142,7 +142,9 @@ function mapUiWidgetToSkillCard(uiWidget?: JeenuUiWidget | null): SkillCardData 
         description: uiWidget.data.description,
         authType: uiWidget.data.authType,
         hasPlatformCredentials: uiWidget.data.hasPlatformCredentials,
-        requestedGoal: uiWidget.data.requestedGoal
+        requestedGoal: uiWidget.data.requestedGoal,
+        searchQuery: uiWidget.data.searchQuery ?? null,
+        alternatives: uiWidget.data.alternatives
       };
     case 'ACTION_IDEAS':
       return {
@@ -205,6 +207,20 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     queryFn: () => subscriptionService.getCurrentSubscription(),
     enabled: Boolean(activeTenantId),
     staleTime: 15000
+  });
+
+  const quickActionsQuery = useQuery({
+    queryKey: [
+      'jeenu-quick-actions',
+      activeTenantId,
+      activeTenant?.businessName,
+      activeTenant?.businessCategory,
+      activeTenant?.businessDetails
+    ],
+    queryFn: () => jeenuService.getQuickActions(),
+    enabled: Boolean(activeTenantId),
+    staleTime: 1000 * 60 * 30,
+    retry: 1
   });
 
   const planStatus = subscriptionQuery.data?.planStatus ?? activeTenant?.planStatus ?? 'TRIAL';
@@ -448,18 +464,41 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
       });
     }
 
+    pills.push({
+      key: 'try_skills',
+      label: 'Try Skills',
+      iconKind: 'skills',
+      onPress: () => navigation.navigate('TenantSkills')
+    });
+
+    const aiActions = quickActionsQuery.data?.actions ?? [];
+    if (aiActions.length > 0) {
+      for (const action of aiActions) {
+        pills.push({
+          key: `ai_${action.key}`,
+          label: action.label,
+          iconKind: action.iconKind,
+          dotColor:
+            action.iconKind === 'dot'
+              ? /due|emi|collect|pay/i.test(action.label)
+                ? DESIGN_TOKENS.statusPendingDot
+                : DESIGN_TOKENS.statusActiveDot
+              : undefined,
+          onPress: () => void sendChatMessage(action.prompt)
+        });
+      }
+      return pills;
+    }
+
     pills.push(
-      {
-        key: 'try_skills',
-        label: 'Try Skills',
-        iconKind: 'skills',
-        onPress: () => navigation.navigate('TenantSkills')
-      },
       {
         key: 'create_ads',
         label: 'Create Ads',
         iconKind: 'ads',
-        onPress: () => void sendChatMessage('Prepare a local Meta ad campaign for my business')
+        onPress: () =>
+          void sendChatMessage(
+            `Prepare a local Meta ad campaign for ${activeTenant?.businessName ?? 'my business'}`
+          )
       },
       {
         key: 'voice_bill',
@@ -488,7 +527,14 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     }
 
     return pills;
-  }, [activeLeadsCount, isPaidUser, navigation, pendingDuesCount]);
+  }, [
+    activeLeadsCount,
+    activeTenant?.businessName,
+    isPaidUser,
+    navigation,
+    pendingDuesCount,
+    quickActionsQuery.data?.actions
+  ]);
 
   return (
     <SafeAreaView
@@ -673,10 +719,17 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                           onOpenConnections={() =>
                             navigation.navigate('Apps', { focusAppKey: 'meta_ads' })
                           }
-                          onOpenApps={(appKey, autoConnect) =>
+                          onOpenApps={(appKey, autoConnect, searchQuery) =>
                             navigation.navigate(
                               'Apps',
-                              appKey ? { focusAppKey: appKey, autoConnect } : undefined
+                              appKey || searchQuery
+                                ? {
+                                    focusAppKey: appKey,
+                                    autoConnect,
+                                    initialSearch: searchQuery,
+                                    searchTrigger: Date.now()
+                                  }
+                                : undefined
                             )
                           }
                           onRunPrompt={(prompt) => {
@@ -759,10 +812,17 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                             onOpenConnections={() =>
                               navigation.navigate('Apps', { focusAppKey: 'meta_ads' })
                             }
-                            onOpenApps={(appKey, autoConnect) =>
+                            onOpenApps={(appKey, autoConnect, searchQuery) =>
                               navigation.navigate(
                                 'Apps',
-                                appKey ? { focusAppKey: appKey, autoConnect } : undefined
+                                appKey || searchQuery
+                                  ? {
+                                      focusAppKey: appKey,
+                                      autoConnect,
+                                      initialSearch: searchQuery,
+                                      searchTrigger: Date.now()
+                                    }
+                                  : undefined
                               )
                             }
                             onRunPrompt={(prompt) => {
