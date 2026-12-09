@@ -1,5 +1,7 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import React, { useState } from 'react';
+import { AiTasksHubScreen } from '../screens/dashboard/AiTasksHubScreen';
+import { AppActivityDetailScreen } from '../screens/apps/AppActivityDetailScreen';
 import { AppsScreen } from '../screens/apps/AppsScreen';
 import { BusinessInboxScreen } from '../screens/business/BusinessInboxScreen';
 import { CreateWorkspaceScreen } from '../screens/auth/CreateWorkspaceScreen';
@@ -9,7 +11,6 @@ import { LeadDetailScreen } from '../screens/leads/LeadDetailScreen';
 import { LeadDiscoveryScreen } from '../screens/leads/LeadDiscoveryScreen';
 import { BotConfigScreen } from '../screens/settings/BotConfigScreen';
 import { BusinessProfileScreen } from '../screens/settings/BusinessProfileScreen';
-import { BotActivityDetailScreen } from '../screens/dashboard/BotActivityDetailScreen';
 import { KnowledgeBaseScreen } from '../screens/settings/KnowledgeBaseScreen';
 import { ProfileSettingsScreen } from '../screens/settings/ProfileSettingsScreen';
 import { SkillDetailScreen } from '../screens/settings/SkillDetailScreen';
@@ -78,7 +79,8 @@ export function RootNavigator(): React.JSX.Element {
       <AppStack.Screen name="KnowledgeBase" component={KnowledgeBaseScreen} />
       <AppStack.Screen name="TenantSkills" component={TenantSkillsScreen} />
       <AppStack.Screen name="SkillDetail" component={SkillDetailScreen} />
-      <AppStack.Screen name="BotActivityDetail" component={BotActivityDetailScreen} />
+      <AppStack.Screen name="AppActivityDetail" component={AppActivityDetailScreen} />
+      <AppStack.Screen name="AiTasksHub" component={AiTasksHubScreen} />
       <AppStack.Screen name="SubscriptionPlans" component={SubscriptionPlansScreen} />
     </AppStack.Navigator>
   );

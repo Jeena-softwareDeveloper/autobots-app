@@ -1,6 +1,5 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { AppsScreenParams } from '../screens/apps/AppsScreen';
-import type { BotActivityChannel } from '../types/activities.types';
 import type { LeadStatus } from '../types/lead.types';
 
 export type AuthStackParamList = {
@@ -46,10 +45,12 @@ export type AppStackParamList = {
     skillId: string;
     title: string;
   };
-  BotActivityDetail: {
-    channel: BotActivityChannel;
+  AppActivityDetail: {
+    appKey: string;
     title: string;
+    logoUrl?: string | null;
   };
+  AiTasksHub: undefined;
   SubscriptionPlans:
     | {
         orderId?: string;

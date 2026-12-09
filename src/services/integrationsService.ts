@@ -1,5 +1,6 @@
 import type { ApiSuccessResponse } from '../types/api.types';
 import type {
+  AppLiveDashboardPayload,
   ConnectIntegrationPayload,
   ConnectIntegrationResponse,
   IntegrationCatalogItem
@@ -32,6 +33,25 @@ export const integrationsService = {
     const response = await apiClient.patch<
       ApiSuccessResponse<{ appKey: string; active: boolean }>
     >(`/integrations/${encodeURIComponent(appKey)}/active`, { active });
+    return response.data.data;
+  },
+
+  async getAppLiveDashboard(appKey: string): Promise<AppLiveDashboardPayload> {
+    const response = await apiClient.get<ApiSuccessResponse<AppLiveDashboardPayload>>(
+      `/integrations/${encodeURIComponent(appKey)}/live-dashboard`
+    );
+    return response.data.data;
+  },
+
+  async executeAction(
+    appKey: string,
+    actionKey: string,
+    inputs: Record<string, unknown>
+  ): Promise<Record<string, unknown>> {
+    const response = await apiClient.post<ApiSuccessResponse<Record<string, unknown>>>(
+      `/integrations/${encodeURIComponent(appKey)}/actions/${encodeURIComponent(actionKey)}`,
+      inputs
+    );
     return response.data.data;
   },
 

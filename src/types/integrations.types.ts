@@ -60,3 +60,49 @@ export interface ConnectIntegrationPayload {
   apiKey?: string;
   metadata?: Record<string, unknown>;
 }
+
+export interface AppLiveDashboardPayload {
+  appKey: string;
+  displayName: string;
+  category: IntegrationCategory | string;
+  logoUrl?: string | null;
+  status: 'ACTIVE' | 'NEEDS_ATTENTION' | 'DISCONNECTED';
+  statusSummary: string;
+  syncedAt: string;
+  kpis: Array<{
+    label: string;
+    value: string;
+    subtext?: string;
+    tone?: 'default' | 'success' | 'warning';
+  }>;
+  sections: Array<{
+    id: string;
+    title: string;
+    emptyText: string;
+    items: Array<{
+      id: string;
+      title: string;
+      subtitle?: string;
+      statusBadge?: string;
+      statusTone?: 'success' | 'warning' | 'muted';
+      createdByJeenu?: boolean;
+      metrics?: Array<{ label: string; value: string }>;
+      toggleAction?: {
+        actionKey: string;
+        targetId: string;
+        currentState: 'ACTIVE' | 'PAUSED';
+      };
+    }>;
+  }>;
+  recentExecutions: Array<{
+    id: string;
+    title: string;
+    status: string;
+    timestamp: string;
+    detail?: string;
+  }>;
+  quickPrompts: Array<{
+    label: string;
+    prompt: string;
+  }>;
+}

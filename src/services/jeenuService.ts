@@ -6,7 +6,8 @@ import type {
   JeenuChatPayload,
   JeenuChatResult,
   JeenuQuickActionsResult,
-  JeenuRecordHistoryPayload
+  JeenuRecordHistoryPayload,
+  JeenuTasksHubResult
 } from '../types/jeenu.types';
 import { apiClient } from './apiClient';
 
@@ -66,7 +67,8 @@ export const jeenuService = {
   async chat(payload: JeenuChatPayload): Promise<JeenuChatResult> {
     const response = await apiClient.post<ApiSuccessResponse<JeenuChatResult>>(
       '/jeenu/chat',
-      payload
+      payload,
+      { timeout: 90000 }
     );
     return response.data.data;
   },
@@ -74,8 +76,26 @@ export const jeenuService = {
   async approveAction(payload: JeenuApprovePayload): Promise<JeenuApproveResult> {
     const response = await apiClient.post<ApiSuccessResponse<JeenuApproveResult>>(
       '/jeenu/approve',
-      payload
+      payload,
+      { timeout: 90000 }
     );
+    return response.data.data;
+  },
+
+  async getTasksHub(): Promise<JeenuTasksHubResult> {
+    const response = await apiClient.get<ApiSuccessResponse<JeenuTasksHubResult>>(
+      '/jeenu/tasks-hub'
+    );
+    return response.data.data;
+  },
+
+  async toggleAutomationRule(
+    ruleId: string,
+    isActive: boolean
+  ): Promise<{ id: string; isActive: boolean }> {
+    const response = await apiClient.patch<
+      ApiSuccessResponse<{ id: string; isActive: boolean }>
+    >(`/automations/${encodeURIComponent(ruleId)}/toggle`, { isActive });
     return response.data.data;
   }
 };

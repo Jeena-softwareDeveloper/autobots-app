@@ -91,26 +91,34 @@ function matchesFilterChip(category: IntegrationCategory, chip: FilterChipKey): 
   }
 }
 
-const APP_SEARCH_SYNONYMS: Array<{ triggers: RegExp; keys: string[]; keywords: string[] }> = [
+const APP_SEARCH_SYNONYMS: Array<{ triggers: RegExp; keywords: string[] }> = [
   {
-    triggers: /\b(payment|payments|gateway|checkout|upi|razorpay|stripe|cashfree|mollie)\b/i,
-    keys: ['razorpay', 'cashfree-payments', 'stripe', 'mollie', 'lemon-squeezy', 'square', 'paypal', 'sardis'],
-    keywords: ['payment', 'payments', 'gateway', 'checkout']
+    triggers: /\b(payment|payments|gateway|checkout|upi|billing|invoice)\b/i,
+    keywords: ['payment', 'payments', 'gateway', 'checkout', 'billing', 'invoice']
   },
   {
-    triggers: /\b(call|calls|calling|voice|phone|telephony|autocall|vapi|bland|retell|twilio)\b/i,
-    keys: ['autocalls', 'vapi', 'bland-ai', 'retell-ai', 'famulor', 'kallabot-ai', 'openmic-ai', 'twilio', 'telnyx', 'krisp-call', 'aircall', 'elevenlabs'],
-    keywords: ['call', 'calls', 'calling', 'voice', 'phone']
+    triggers: /\b(call|calls|calling|voice|phone|telephony|ivr)\b/i,
+    keywords: ['call', 'calls', 'calling', 'voice', 'phone', 'telephony']
   },
   {
-    triggers: /\b(email|mail|smtp|gmail|resend|sendgrid)\b/i,
-    keys: ['gmail', 'resend', 'sendgrid', 'mailgun', 'mailchimp', 'postmark'],
-    keywords: ['email', 'mail', 'smtp', 'newsletter']
+    triggers: /\b(email|mail|smtp|newsletter|inbox)\b/i,
+    keywords: ['email', 'mail', 'smtp', 'newsletter', 'inbox']
   },
   {
-    triggers: /\b(crm|hubspot|zoho|salesforce|pipedrive)\b/i,
-    keys: ['hubspot', 'bigin-by-zoho', 'zoho-crm', 'pipedrive', 'salesforce'],
-    keywords: ['crm', 'deals', 'pipeline']
+    triggers: /\b(crm|deals|pipeline|contacts|leads)\b/i,
+    keywords: ['crm', 'deals', 'pipeline', 'contacts', 'leads']
+  },
+  {
+    triggers: /\b(sheet|sheets|spreadsheet|excel|table|database)\b/i,
+    keywords: ['sheet', 'sheets', 'spreadsheet', 'database', 'table']
+  },
+  {
+    triggers: /\b(ads|advertising|campaign|marketing|social)\b/i,
+    keywords: ['ads', 'advertising', 'campaign', 'marketing', 'social']
+  },
+  {
+    triggers: /\b(store|ecommerce|shop|orders|catalog)\b/i,
+    keywords: ['store', 'ecommerce', 'shop', 'orders', 'catalog']
   }
 ];
 
@@ -121,16 +129,14 @@ function matchesAppSearch(item: IntegrationCatalogItem, rawSearch: string): bool
   }
 
   const keyLower = item.appKey.toLowerCase();
-  const hay = `${keyLower} ${item.displayName.toLowerCase()} ${item.category.toLowerCase()} ${item.description.toLowerCase()}`;
+  const hay = `${keyLower} ${keyLower.replace(/[-_]+/g, ' ')} ${item.displayName.toLowerCase()} ${item.category.toLowerCase()} ${item.description.toLowerCase()}`;
   if (hay.includes(normalizedSearch)) {
     return true;
   }
 
   for (const group of APP_SEARCH_SYNONYMS) {
-    if (group.triggers.test(normalizedSearch)) {
-      if (group.keys.includes(keyLower) || group.keywords.some((kw) => hay.includes(kw))) {
-        return true;
-      }
+    if (group.triggers.test(normalizedSearch) && group.keywords.some((kw) => hay.includes(kw))) {
+      return true;
     }
   }
 
@@ -279,10 +285,7 @@ export function AppsScreen({
 
         const authUrl = res.authUrl || res.authorizationUrl;
         pendingOAuthReturnRef.current = true;
-        const result = await launchOAuthFlow(
-          authUrl,
-          item.appKey === 'whatsapp' ? 'oauth/whatsapp' : 'oauth/callback'
-        );
+        const result = await launchOAuthFlow(authUrl, 'oauth/callback');
         pendingOAuthReturnRef.current = false;
         await invalidateIntegrationQueries();
 
@@ -377,14 +380,14 @@ export function AppsScreen({
       apiModalApp.credentialFields.length > 0
         ? apiModalApp.credentialFields
         : [
-            {
-              key: 'apiKey',
-              label: `${apiModalApp.displayName} API Key / Token`,
-              required: true,
-              secret: true,
-              placeholder: 'Paste API key or token'
-            }
-          ];
+          {
+            key: 'apiKey',
+            label: `${apiModalApp.displayName} API Key / Token`,
+            required: true,
+            secret: true,
+            placeholder: 'Paste API key or token'
+          }
+        ];
 
     for (const field of fields) {
       const value = (apiFieldValues[field.key] ?? '').trim();
@@ -560,14 +563,14 @@ export function AppsScreen({
       ? apiModalApp.credentialFields
       : apiModalApp
         ? [
-            {
-              key: 'apiKey',
-              label: `${apiModalApp.displayName} API Key / Token`,
-              required: true,
-              secret: true,
-              placeholder: 'Paste API key or token'
-            }
-          ]
+          {
+            key: 'apiKey',
+            label: `${apiModalApp.displayName} API Key / Token`,
+            required: true,
+            secret: true,
+            placeholder: 'Paste API key or token'
+          }
+        ]
         : [];
 
   return (
@@ -702,8 +705,8 @@ export function AppsScreen({
           contentContainerStyle={styles.listContent}
           ListHeaderComponent={
             selectedChip === 'SUGGESTIONS' &&
-            !searchQuery.trim() &&
-            filteredApps.length > 0 ? (
+              !searchQuery.trim() &&
+              filteredApps.length > 0 ? (
               <Text
                 style={[
                   styles.suggestionsCaption,

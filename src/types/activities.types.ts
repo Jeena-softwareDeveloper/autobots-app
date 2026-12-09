@@ -1,19 +1,21 @@
 import type { LeadStatus } from './lead.types';
 
-export type BotFlowRowKey = 'lead_fetch' | 'ad_chats' | 'pixel_sync' | 'conversion';
-export type BotFlowChannelKey = 'meta_ads' | 'whatsapp' | 'instagram' | 'upi';
-export type BotActivityChannel = 'meta_ads' | 'whatsapp' | 'instagram' | 'upi_pay';
-export type BotActivityRange = 'today' | '7d' | 'all';
+export type BotFlowRowKey = string;
+export type BotFlowChannelKey = string;
 export type BotRuntimeStatus = 'RUNNING' | 'OFFLINE' | 'PAUSED';
 export type ActivityMovementFilter = 'all' | 'leads' | 'dues';
 
 export interface LiveBotFlowItem {
   key: BotFlowRowKey;
+  appKey: string;
   botName: string;
   taskName: string;
   channelKey: BotFlowChannelKey;
   integrationLabel: string;
-  metricKind: 'count' | 'percent' | 'paise';
+  category?: string;
+  logoUrl?: string | null;
+  statusSummary?: string;
+  metricKind: 'count' | 'percent' | 'paise' | 'text';
   metricValue: string;
   metricPaise?: string;
   connected: boolean;
@@ -65,34 +67,4 @@ export interface LiveActivitiesResponse {
   };
   latencyMs: number;
   syncedAt: string;
-}
-
-export interface BotChannelStat {
-  label: string;
-  value: string;
-}
-
-export interface BotChannelActivityItem {
-  id: string;
-  actionBadge: string;
-  badgeTone: 'blue' | 'green' | 'orange' | 'neutral';
-  title: string;
-  description: string;
-  entityType: 'lead' | 'chat' | 'invoice';
-  entityId: string;
-  chatMeta?: {
-    contactName: string;
-    contactPhone: string;
-    leadStatus: LeadStatus;
-  };
-  amountPaise?: string;
-  amount?: string;
-  createdAt: string;
-}
-
-export interface BotChannelActivitiesResponse {
-  channel: BotActivityChannel;
-  status: BotRuntimeStatus;
-  stats: BotChannelStat[];
-  items: BotChannelActivityItem[];
 }

@@ -1,4 +1,4 @@
-import { Bell } from 'lucide-react-native';
+import { Bell, ListChecks } from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,6 +16,7 @@ export interface ChatHeaderProps {
   onSelectTab: (tab: ChatHeaderTab) => void;
   onPressMenu: () => void;
   onPressNotifications: () => void;
+  onPressTasksHub?: () => void;
   hasNotificationDot?: boolean;
 }
 
@@ -24,6 +25,7 @@ export function ChatHeader({
   onSelectTab,
   onPressMenu,
   onPressNotifications,
+  onPressTasksHub,
   hasNotificationDot = false
 }: ChatHeaderProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
@@ -125,36 +127,60 @@ export function ChatHeader({
         })}
       </View>
 
-      <TouchableOpacity
-        activeOpacity={0.78}
-        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        onPress={() => {
-          lightTap();
-          onPressNotifications();
-        }}
-        style={[
-          styles.circleIconBtn,
-          {
-            backgroundColor: colors.surface,
-            borderColor: colors.border
-          }
-        ]}
-        accessibilityRole="button"
-        accessibilityLabel="Notifications and Live Activities"
-      >
-        <Bell size={18} strokeWidth={2} color={colors.textPrimary} />
-        {hasNotificationDot ? (
-          <View
+      <View style={styles.rightCluster}>
+        {onPressTasksHub ? (
+          <TouchableOpacity
+            activeOpacity={0.78}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            onPress={() => {
+              lightTap();
+              onPressTasksHub();
+            }}
             style={[
-              styles.notifDot,
+              styles.circleIconBtn,
               {
-                backgroundColor: DESIGN_TOKENS.primary,
-                borderColor: colors.surface
+                backgroundColor: colors.surface,
+                borderColor: colors.border
               }
             ]}
-          />
+            accessibilityRole="button"
+            accessibilityLabel="AI Tasks Hub"
+          >
+            <ListChecks size={17} strokeWidth={2} color={colors.textPrimary} />
+          </TouchableOpacity>
         ) : null}
-      </TouchableOpacity>
+
+        <TouchableOpacity
+          activeOpacity={0.78}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          onPress={() => {
+            lightTap();
+            onPressNotifications();
+          }}
+          style={[
+            styles.circleIconBtn,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border
+            }
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel="Notifications and Live Activities"
+        >
+          <Bell size={18} strokeWidth={2} color={colors.textPrimary} />
+          {hasNotificationDot ? (
+            <View
+              style={[
+                styles.notifDot,
+                {
+                  backgroundColor: DESIGN_TOKENS.primary,
+                  borderColor: colors.surface
+                }
+              ]}
+            />
+          ) : null}
+        </TouchableOpacity>
+      </View>
     </View>
   );
 }
@@ -166,6 +192,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 14,
     paddingBottom: 10
+  },
+  rightCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8
   },
   circleIconBtn: {
     width: 40,

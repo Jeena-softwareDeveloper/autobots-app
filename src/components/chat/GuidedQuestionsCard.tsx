@@ -38,6 +38,9 @@ export interface GuidedQuestionsCardProps {
   subtitle?: string;
   submitLabel?: string;
   questions: GuidedQuestionItem[];
+  autoOpen?: boolean;
+  initiallySubmitted?: boolean;
+  openNonce?: number;
   onSubmitAnswers?: (formattedPrompt: string) => void;
 }
 
@@ -70,6 +73,9 @@ export function GuidedQuestionsCard({
   subtitle,
   submitLabel = 'Continue',
   questions,
+  autoOpen = false,
+  initiallySubmitted = false,
+  openNonce = 0,
   onSubmitAnswers
 }: GuidedQuestionsCardProps): React.JSX.Element {
   const { colors, isDark } = useAppTheme();
@@ -77,7 +83,7 @@ export function GuidedQuestionsCard({
   const showToast = useToastStore((s) => s.showToast);
 
   const [modalOpen, setModalOpen] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+  const [submitted, setSubmitted] = useState(initiallySubmitted);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [uploadingMediaId, setUploadingMediaId] = useState<string | null>(null);
   const [selectedMediaMap, setSelectedMediaMap] = useState<Record<string, SelectedMediaState>>({});
@@ -101,11 +107,26 @@ export function GuidedQuestionsCard({
   });
 
   useEffect(() => {
+    if (initiallySubmitted) {
+      setSubmitted(true);
+    }
+  }, [initiallySubmitted]);
+
+  useEffect(() => {
+    if (!autoOpen || submitted) {
+      return;
+    }
     const timer = setTimeout(() => {
       setModalOpen(true);
     }, 140);
     return () => clearTimeout(timer);
-  }, []);
+  }, [autoOpen, submitted]);
+
+  useEffect(() => {
+    if (openNonce > 0) {
+      setModalOpen(true);
+    }
+  }, [openNonce]);
 
   const setAnswer = (id: string, value: string): void => {
     setAnswers((prev) => ({ ...prev, [id]: value }));

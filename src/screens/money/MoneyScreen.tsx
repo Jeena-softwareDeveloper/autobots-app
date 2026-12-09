@@ -257,7 +257,10 @@ export function MoneyScreen({
     recoverySummaryQuery.data?.unpaidCount ??
     dashboardQuery.data?.unpaidInvoicesCount ??
     0;
-  const metaConnected = activitiesQuery.data?.channels.metaConnected ?? false;
+  const connectedFlowApps = (activitiesQuery.data?.flows ?? []).filter(
+    (f) => f.appKey && f.appKey !== 'upi_pay'
+  );
+  const primaryConnectedApp = connectedFlowApps[0];
   const whatsappConnected =
     activitiesQuery.data?.channels.whatsappConnected ?? false;
   const totalLeads = dashboardQuery.data?.totalLeads ?? 0;
@@ -384,16 +387,14 @@ export function MoneyScreen({
               activeOpacity={0.82}
               onPress={() => {
                 lightTap();
-                if (metaConnected) {
-                  appNav.navigate('BotActivityDetail', {
-                    channel: 'meta_ads',
-                    title: 'Meta Ads Activity'
+                if (primaryConnectedApp) {
+                  appNav.navigate('AppActivityDetail', {
+                    appKey: primaryConnectedApp.appKey,
+                    title: primaryConnectedApp.integrationLabel,
+                    logoUrl: primaryConnectedApp.logoUrl
                   });
                 } else {
-                  appNav.navigate('Apps', {
-                    focusAppKey: 'meta_ads',
-                    autoConnect: true
-                  });
+                  appNav.navigate('Apps');
                 }
               }}
               style={[
@@ -411,7 +412,9 @@ export function MoneyScreen({
                     { fontSize: rf(12.5), color: colors.textMuted }
                   ]}
                 >
-                  Meta Ad Balance
+                  {primaryConnectedApp
+                    ? primaryConnectedApp.integrationLabel
+                    : 'Connected Apps'}
                 </Text>
                 <Megaphone
                   size={16}
@@ -425,14 +428,16 @@ export function MoneyScreen({
                   styles.bentoValue,
                   styles.tabularNums,
                   {
-                    fontSize: rf(metaConnected ? 18 : 16.5),
-                    color: metaConnected
+                    fontSize: rf(primaryConnectedApp ? 18 : 16.5),
+                    color: primaryConnectedApp
                       ? colors.textPrimary
                       : DESIGN_TOKENS.primary
                   }
                 ]}
               >
-                {metaConnected ? 'Connected' : 'Setup Meta'}
+                {primaryConnectedApp
+                  ? primaryConnectedApp.metricValue
+                  : 'Connect Apps'}
               </Text>
               <Text
                 numberOfLines={1}
@@ -441,7 +446,9 @@ export function MoneyScreen({
                   { fontSize: rf(11.5), color: colors.textMuted }
                 ]}
               >
-                {metaConnected ? 'View live ad spend' : 'Link Meta Ad Account'}
+                {connectedFlowApps.length > 0
+                  ? `${connectedFlowApps.length} active integration${connectedFlowApps.length > 1 ? 's' : ''}`
+                  : 'Tap to connect tools'}
               </Text>
             </TouchableOpacity>
           </View>

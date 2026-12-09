@@ -19,7 +19,8 @@ export type JeenuIntent =
   | 'CONNECT_APP'
   | 'ACTION_IDEAS'
   | 'ASK_QUESTIONS'
-  | 'UPDATE_SKILL';
+  | 'UPDATE_SKILL'
+  | 'GENERATIVE_UI';
 
 export interface MetaAdCampaignResult {
   mode: 'CREATED' | 'NEEDS_CONNECTION' | 'ERROR';
@@ -211,7 +212,67 @@ export type JeenuUiWidget =
   | {
       type: 'GUIDED_QUESTIONS';
       data: GuidedQuestionsWidgetData;
+    }
+  | {
+      type: 'GENERATIVE_UI';
+      data: GenerativeUiWidgetData;
     };
+
+export type InvalidateScreenTarget = 'LIVE_ACTIVITIES' | 'MONEY' | 'LEADS' | 'TASKS_HUB';
+
+export type GenerativeUiBlock =
+  | {
+      kind: 'metrics';
+      items: Array<{
+        label: string;
+        value: string;
+        delta?: string;
+        tone?: 'default' | 'success' | 'warning';
+      }>;
+    }
+  | {
+      kind: 'bars';
+      items: Array<{
+        label: string;
+        value: number;
+        displayValue: string;
+      }>;
+    }
+  | {
+      kind: 'rows';
+      items: Array<{
+        id: string;
+        icon?: 'sparkles' | 'chart' | 'users' | 'wallet' | 'receipt' | 'rocket' | 'alert' | 'bell';
+        title: string;
+        subtitle?: string;
+        badge?: string;
+        tone?: 'default' | 'success' | 'warning';
+        actionLabel?: string;
+        actionPrompt?: string;
+      }>;
+    }
+  | {
+      kind: 'callout';
+      text: string;
+      tone?: 'info' | 'success' | 'warning';
+      actionLabel?: string;
+      actionPrompt?: string;
+    }
+  | {
+      kind: 'actions';
+      buttons: Array<{
+        label: string;
+        prompt: string;
+        primary?: boolean;
+      }>;
+    };
+
+export interface GenerativeUiWidgetData {
+  surfaceId: string;
+  title: string;
+  subtitle?: string;
+  blocks: GenerativeUiBlock[];
+}
 
 export interface GuidedQuestionOption {
   label: string;
@@ -248,6 +309,7 @@ export interface JeenuApproveResult {
   executed: boolean;
   status: 'EXECUTED' | 'REJECTED';
   result?: Record<string, unknown>;
+  invalidateScreens?: InvalidateScreenTarget[];
 }
 
 export interface JeenuChatResult {
@@ -257,6 +319,53 @@ export interface JeenuChatResult {
   replyText: string;
   intent: JeenuIntent;
   uiWidget: JeenuUiWidget | null;
+  invalidateScreens?: InvalidateScreenTarget[];
+}
+
+export interface JeenuTasksHubPendingApproval {
+  id: string;
+  appKey: string;
+  displayName: string;
+  logoUrl?: string | null;
+  actionKey: string;
+  actionName: string;
+  summaryTitle?: string;
+  inputs: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface JeenuTasksHubMonitor {
+  id: string;
+  name: string;
+  triggerAppKey: string;
+  triggerKey: string;
+  actionAppKey: string;
+  actionKey: string;
+  isActive: boolean;
+  runCount: number;
+  lastTriggeredAt: string | null;
+  lastError: string | null;
+  updatedAt: string;
+}
+
+export interface JeenuTasksHubExecution {
+  id: string;
+  appKey: string;
+  displayName: string;
+  logoUrl?: string | null;
+  actionKey: string;
+  actionName: string;
+  status: string;
+  resourceId: string | null;
+  externalUrl: string | null;
+  summary?: string;
+  timestamp: string;
+}
+
+export interface JeenuTasksHubResult {
+  pendingApprovals: JeenuTasksHubPendingApproval[];
+  scheduledMonitors: JeenuTasksHubMonitor[];
+  recentExecutions: JeenuTasksHubExecution[];
 }
 
 export interface JeenuChatSessionSummary {

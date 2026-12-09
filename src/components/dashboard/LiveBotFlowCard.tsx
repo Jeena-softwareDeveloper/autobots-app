@@ -25,11 +25,13 @@ import {
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
 import type {
-  BotFlowChannelKey,
   BotFlowRowKey,
   LiveBotFlowItem
 } from '../../types/activities.types';
-import type { IntegrationCatalogItem } from '../../types/integrations.types';
+import type {
+  IntegrationCatalogItem,
+  IntegrationCategory
+} from '../../types/integrations.types';
 import { formatPaiseToInr } from '../../utils/currency';
 import { AppBrandLogo } from '../apps/AppBrandLogo';
 import { Button } from '../ui/Button';
@@ -47,56 +49,39 @@ export interface LiveBotFlowCardProps {
 
 const BADGE_WIDTH = 22;
 
-function getChannelBadgePalette(channelKey: BotFlowChannelKey, isDark: boolean) {
-  switch (channelKey) {
-    case 'meta_ads':
-      return {
-        bg: isDark ? '#1E3A8A' : '#EFF6FF',
-        iconColor: isDark ? '#93C5FD' : '#2563EB',
-        botTileBg: isDark ? '#172554' : '#EFF6FF'
-      };
-    case 'whatsapp':
-      return {
-        bg: isDark ? '#052E16' : '#ECFDF5',
-        iconColor: isDark ? '#4ADE80' : '#16A34A',
-        botTileBg: isDark ? '#052E16' : '#ECFDF5'
-      };
-    case 'instagram':
-      return {
-        bg: isDark ? '#1E3A8A' : '#EFF6FF',
-        iconColor: isDark ? '#60A5FA' : '#2563EB',
-        botTileBg: isDark ? '#1E1B4B' : '#EEF2FF'
-      };
-    case 'upi':
-      return {
-        bg: isDark ? '#431407' : '#FFF7ED',
-        iconColor: isDark ? '#FB923C' : '#EA580C',
-        botTileBg: isDark ? '#431407' : '#FFF7ED'
-      };
+function toCategory(raw?: string): IntegrationCategory {
+  if (
+    raw === 'MARKETING' ||
+    raw === 'COMMUNICATION' ||
+    raw === 'PRODUCTIVITY' ||
+    raw === 'COMMERCE' ||
+    raw === 'CRM'
+  ) {
+    return raw;
   }
+  return 'PRODUCTIVITY';
 }
 
-function mapFlowChannelToAppKey(channelKey: BotFlowChannelKey): {
-  appKey: string;
-  category: IntegrationCatalogItem['category'];
-} | null {
-  switch (channelKey) {
-    case 'meta_ads':
-      return { appKey: 'meta_ads', category: 'MARKETING' };
-    case 'whatsapp':
-      return { appKey: 'whatsapp', category: 'COMMUNICATION' };
-    case 'instagram':
-      return { appKey: 'instagram_business', category: 'MARKETING' };
-    case 'upi':
-      return null;
+function getRowBadgePalette(wireColor: string, isDark: boolean) {
+  if (wireColor === '#16A34A') {
+    return {
+      bg: isDark ? '#052E16' : '#ECFDF5',
+      iconColor: isDark ? '#4ADE80' : '#16A34A',
+      botTileBg: isDark ? '#052E16' : '#ECFDF5'
+    };
   }
-}
-
-function formatFlowTaskName(taskName: string): string {
-  if (taskName === 'Dues Follow-Up') {
-    return 'Dues Sync';
+  if (wireColor === '#EA580C') {
+    return {
+      bg: isDark ? '#431407' : '#FFF7ED',
+      iconColor: isDark ? '#FB923C' : '#EA580C',
+      botTileBg: isDark ? '#431407' : '#FFF7ED'
+    };
   }
-  return taskName;
+  return {
+    bg: isDark ? '#1E3A8A' : '#EFF6FF',
+    iconColor: isDark ? '#93C5FD' : '#2563EB',
+    botTileBg: isDark ? '#172554' : '#EFF6FF'
+  };
 }
 
 function getRowRuntimeState(row: LiveBotFlowItem, isDark: boolean): {
@@ -240,9 +225,9 @@ export function LiveBotFlowCard({
 
   const connectedFlows = flows.filter((item) => item.connected);
   const coveredFlowAppKeys = new Set(
-    connectedFlows
-      .map((row) => mapFlowChannelToAppKey(row.channelKey)?.appKey)
-      .filter((key): key is string => Boolean(key))
+    connectedFlows.map((row) =>
+      (row.appKey || row.channelKey).trim().toLowerCase().replace(/-/g, '_')
+    )
   );
 
   const extraConnectedApps = connectedApps.filter((app) => {
@@ -327,9 +312,10 @@ export function LiveBotFlowCard({
           <>
             {connectedFlows.map((row, index) => {
               const isFocused = row.key === effectiveFocusKey;
-              const palette = getChannelBadgePalette(row.channelKey, isDark);
+              const palette = getRowBadgePalette(row.wireColor, isDark);
               const runtime = getRowRuntimeState(row, isDark);
-              const logoInfo = mapFlowChannelToAppKey(row.channelKey);
+              const targetAppKey = row.appKey || row.channelKey;
+              const isInternalUpi = targetAppKey === 'upi_pay' || targetAppKey === 'upi';
 
               return (
                 <View key={row.key}>
@@ -376,7 +362,7 @@ export function LiveBotFlowCard({
                             { fontSize: rf(11), color: colors.textMuted }
                           ]}
                         >
-                          {formatFlowTaskName(row.taskName)}
+                          {row.taskName}
                         </Text>
                       </View>
                     </View>
@@ -411,10 +397,11 @@ export function LiveBotFlowCard({
                           {runtime.statusText}
                         </Text>
                       </View>
-                      {logoInfo ? (
+                      {!isInternalUpi ? (
                         <AppBrandLogo
-                          appKey={logoInfo.appKey}
-                          category={logoInfo.category}
+                          appKey={targetAppKey}
+                          category={toCategory(row.category)}
+                          logoUrl={row.logoUrl}
                           isDark={isDark}
                           size={18}
                           boxSize={30}

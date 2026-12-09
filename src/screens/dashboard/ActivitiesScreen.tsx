@@ -2,6 +2,7 @@ import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
+import { ListChecks, Sparkles } from 'lucide-react-native';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
@@ -24,22 +25,18 @@ import type {
 } from '../../navigation/navigationTypes';
 import { activitiesService } from '../../services/activitiesService';
 import { integrationsService } from '../../services/integrationsService';
+import { useSidebarStore } from '../../store/sidebarStore';
 import { useTenantStore } from '../../store/tenantStore';
 import { useResponsiveScale } from '../../theme/responsive';
+import { CARD_ELEVATION, DESIGN_TOKENS } from '../../theme/tokens';
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
 import type {
   ActivityMovementFilter,
   ActivityMovementTarget,
-  BotActivityChannel,
-  BotFlowChannelKey,
   BotFlowRowKey,
   LiveBotFlowItem
 } from '../../types/activities.types';
-
-function mapFlowChannelToApi(channelKey: BotFlowChannelKey): BotActivityChannel {
-  return channelKey === 'upi' ? 'upi_pay' : channelKey;
-}
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<MainTabParamList, 'ActivitiesTab'>,
@@ -51,6 +48,7 @@ export function ActivitiesScreen({ navigation }: Props): React.JSX.Element {
   const { colors } = useAppTheme();
   const { rf } = useResponsiveScale();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
+  const triggerHome = useSidebarStore((s) => s.triggerHome);
 
   const [filter, setFilter] = useState<ActivityMovementFilter>('all');
   const [focusedRowKey, setFocusedRowKey] = useState<BotFlowRowKey | undefined>(
@@ -74,21 +72,9 @@ export function ActivitiesScreen({ navigation }: Props): React.JSX.Element {
 
   const handleNavigateRow = (row: LiveBotFlowItem): void => {
     setFocusedRowKey(row.key);
+    const targetAppKey = row.appKey || row.channelKey;
     if (!row.connected) {
-      const focusAppKey =
-        row.channelKey === 'whatsapp'
-          ? 'whatsapp'
-          : row.channelKey === 'meta_ads'
-            ? 'meta_ads'
-            : row.channelKey === 'instagram'
-              ? 'instagram_business'
-              : row.channelKey === 'upi'
-                ? 'razorpay'
-                : undefined;
-      navigation.navigate(
-        'Apps',
-        focusAppKey ? { focusAppKey } : undefined
-      );
+      navigation.navigate('Apps', targetAppKey ? { focusAppKey: targetAppKey } : undefined);
       return;
     }
 
@@ -97,9 +83,18 @@ export function ActivitiesScreen({ navigation }: Props): React.JSX.Element {
       return;
     }
 
-    navigation.navigate('BotActivityDetail', {
-      channel: mapFlowChannelToApi(row.channelKey),
-      title: row.integrationLabel
+    if (targetAppKey === 'upi_pay' || targetAppKey === 'upi') {
+      navigation.navigate('MainTabs', {
+        screen: 'MoneyTab',
+        params: { segment: 'recovery' }
+      });
+      return;
+    }
+
+    navigation.navigate('AppActivityDetail', {
+      appKey: targetAppKey,
+      title: row.integrationLabel,
+      logoUrl: row.logoUrl
     });
   };
 
@@ -146,16 +141,35 @@ export function ActivitiesScreen({ navigation }: Props): React.JSX.Element {
             }
           }}
           rightAction={
-            <HeaderRefreshButton
-              isRefreshing={activitiesQuery.isFetching}
-              onPress={() => {
-                void Promise.all([
-                  activitiesQuery.refetch(),
-                  catalogQuery.refetch()
-                ]);
-              }}
-              accessibilityLabel="Refresh live activities"
-            />
+            <View style={styles.headerActions}>
+              <TouchableOpacity
+                activeOpacity={0.78}
+                onPress={() => {
+                  lightTap();
+                  navigation.navigate('AiTasksHub');
+                }}
+                style={[
+                  styles.hubBtn,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border
+                  }
+                ]}
+                accessibilityLabel="Open AI Tasks Hub"
+              >
+                <ListChecks size={17} color={colors.textPrimary} />
+              </TouchableOpacity>
+              <HeaderRefreshButton
+                isRefreshing={activitiesQuery.isFetching}
+                onPress={() => {
+                  void Promise.all([
+                    activitiesQuery.refetch(),
+                    catalogQuery.refetch()
+                  ]);
+                }}
+                accessibilityLabel="Refresh live activities"
+              />
+            </View>
           }
         />
       </View>
@@ -164,7 +178,7 @@ export function ActivitiesScreen({ navigation }: Props): React.JSX.Element {
         style={styles.flexOne}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom, 16) + 16 }
+          { paddingBottom: Math.max(insets.bottom, 16) + 76 }
         ]}
         overScrollMode="never"
         showsVerticalScrollIndicator={false}
@@ -232,7 +246,11 @@ export function ActivitiesScreen({ navigation }: Props): React.JSX.Element {
               selectedRowKey={focusedRowKey}
               onSelectRow={handleNavigateRow}
               onSelectConnectedApp={(app) =>
-                navigation.navigate('Apps', { focusAppKey: app.appKey })
+                navigation.navigate('AppActivityDetail', {
+                  appKey: app.appKey,
+                  title: app.displayName,
+                  logoUrl: app.logoUrl
+                })
               }
               onPressStatusBar={() => navigation.navigate('Apps')}
             />
@@ -281,6 +299,25 @@ export function ActivitiesScreen({ navigation }: Props): React.JSX.Element {
           </>
         ) : null}
       </ScrollView>
+
+      <TouchableOpacity
+        activeOpacity={0.88}
+        onPress={() => {
+          lightTap();
+          triggerHome();
+          navigation.navigate('HomeTab');
+        }}
+        style={[
+          CARD_ELEVATION,
+          styles.askAiFab,
+          { bottom: Math.max(insets.bottom, 16) + 10 }
+        ]}
+        accessibilityRole="button"
+        accessibilityLabel="Ask AI and return to Home"
+      >
+        <Sparkles size={15} strokeWidth={2.2} color="#FFFFFF" />
+        <Text style={styles.askAiFabText}>Ask AI</Text>
+      </TouchableOpacity>
     </SafeAreaView>
   );
 }
@@ -323,5 +360,34 @@ const styles = StyleSheet.create({
   retryBtnText: {
     color: '#FFFFFF',
     fontFamily: FONT_FAMILY.bold
+  },
+  askAiFab: {
+    position: 'absolute',
+    right: 16,
+    minHeight: 42,
+    borderRadius: 999,
+    backgroundColor: DESIGN_TOKENS.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 16
+  },
+  askAiFabText: {
+    color: '#FFFFFF',
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 13.5
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8
+  },
+  hubBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center'
   }
 });

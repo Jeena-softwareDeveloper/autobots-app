@@ -3,7 +3,13 @@ import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, FileSpreadsheet, Receipt } from 'lucide-react-native';
+import {
+  ChevronRight,
+  Clock,
+  FileSpreadsheet,
+  Receipt,
+  X
+} from 'lucide-react-native';
 import React, { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -50,7 +56,7 @@ import { useResponsiveScale } from '../../theme/responsive';
 import { DESIGN_TOKENS } from '../../theme/tokens';
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
-import type { JeenuUiWidget } from '../../types/jeenu.types';
+import type { InvalidateScreenTarget, JeenuUiWidget } from '../../types/jeenu.types';
 import type { Lead } from '../../types/lead.types';
 import { formatPaiseToInr } from '../../utils/currency';
 
@@ -67,6 +73,16 @@ interface ChatMessage {
   text: string;
   uiWidget?: JeenuUiWidget | null;
   createdAt?: string;
+  isLiveSessionMessage?: boolean;
+}
+
+interface PendingFlowItem {
+  id: string;
+  messageId: string;
+  kind: 'GUIDED_QUESTIONS' | 'ACTION_PREVIEW';
+  title: string;
+  subtitle: string;
+  statusLabel: 'Input Needed' | 'Approval Needed';
 }
 
 function filterWithinTwoDays(items: ChatMessage[]): ChatMessage[] {
@@ -198,6 +214,11 @@ function mapUiWidgetToSkillCard(uiWidget?: JeenuUiWidget | null): SkillCardData 
         submitLabel: uiWidget.data.submitLabel,
         questions: uiWidget.data.questions
       };
+    case 'GENERATIVE_UI':
+      return {
+        skill: 'generativeUi',
+        data: uiWidget.data
+      };
     default:
       return null;
   }
@@ -220,17 +241,45 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   const [headerTab, setHeaderTab] = useState<ChatHeaderTab>('ai');
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [attachSheetOpen, setAttachSheetOpen] = useState(false);
+  const [pendingFlowsSheetOpen, setPendingFlowsSheetOpen] = useState(false);
   const [triggerVoiceNonce, setTriggerVoiceNonce] = useState(0);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [dismissedFlowIds, setDismissedFlowIds] = useState<string[]>([]);
+  const [approvedActionIds, setApprovedActionIds] = useState<string[]>([]);
+  const [guidedOpenNonceMap, setGuidedOpenNonceMap] = useState<Record<string, number>>({});
   const [hasMoreHistory, setHasMoreHistory] = useState(false);
   const [nextHistoryCursor, setNextHistoryCursor] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [busy, setBusy] = useState(false);
   const lastLoadedTenantRef = useRef<string | null>(null);
   const loadingOlderRef = useRef(false);
+  const messageYMapRef = useRef<Record<string, number>>({});
 
   const chatCacheKey = activeTenantId ? `jeenu_chat_v1_${activeTenantId}` : null;
+  const dismissedFlowsStorageKey = activeTenantId
+    ? `jeenu_dismissed_flows_v1_${activeTenantId}`
+    : null;
+
+  useEffect(() => {
+    if (!dismissedFlowsStorageKey) {
+      setDismissedFlowIds([]);
+      return;
+    }
+    let cancelled = false;
+    void AsyncStorage.getItem(dismissedFlowsStorageKey)
+      .then((raw) => {
+        if (cancelled || !raw) return;
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+          setDismissedFlowIds(parsed.map(String));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [dismissedFlowsStorageKey]);
 
   useEffect(() => {
     if (!activeTenantId) {
@@ -304,13 +353,15 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     if (!chatCacheKey) {
       return;
     }
-    void AsyncStorage.setItem(
-      chatCacheKey,
-      JSON.stringify({
-        sessionId: activeSessionId,
-        messages: filterWithinTwoDays(messages).slice(-20)
-      })
-    ).catch(() => {});
+      void AsyncStorage.setItem(
+        chatCacheKey,
+        JSON.stringify({
+          sessionId: activeSessionId,
+          messages: filterWithinTwoDays(messages)
+            .slice(-20)
+            .map(({ isLiveSessionMessage: _drop, ...rest }) => rest)
+        })
+      ).catch(() => {});
   }, [activeSessionId, chatCacheKey, messages]);
 
   const loadOlderMessages = async (): Promise<void> => {
@@ -389,27 +440,32 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     retry: 1
   });
 
-  const planStatus = subscriptionQuery.data?.planStatus ?? activeTenant?.planStatus ?? 'TRIAL';
-  const planExpiresAt = subscriptionQuery.data?.planExpiresAt ?? null;
-  const isPlanExpired =
-    planExpiresAt !== null &&
-    !Number.isNaN(new Date(planExpiresAt).getTime()) &&
-    new Date(planExpiresAt).getTime() <= Date.now();
-  const isPaidUser = planStatus === 'ACTIVE' && !isPlanExpired;
-  const isPlanUrgent = planStatus === 'SUSPENDED' || isPlanExpired;
-
   const activeLeadsCount = liveActivitiesQuery.data?.pipeline.activeLeadsCount ?? 0;
   const pendingDuesCount = liveActivitiesQuery.data?.pipeline.dueInvoicesCount ?? 0;
 
-  const invalidateDashboard = (): void => {
-    void Promise.all([
+  const invalidateDashboard = (targets?: InvalidateScreenTarget[]): void => {
+    const targetSet = new Set<InvalidateScreenTarget>(
+      targets && targets.length > 0 ? targets : ['LIVE_ACTIVITIES', 'MONEY', 'LEADS', 'TASKS_HUB']
+    );
+    const promises: Array<Promise<unknown>> = [
       queryClient.invalidateQueries({ queryKey: ['dashboard-summary', activeTenantId] }),
-      queryClient.invalidateQueries({ queryKey: ['activities-live', activeTenantId] }),
-      queryClient.invalidateQueries({ queryKey: ['subscription', activeTenantId] }),
-      queryClient.invalidateQueries({ queryKey: ['leads', activeTenantId] }),
-      queryClient.invalidateQueries({ queryKey: ['invoices', activeTenantId] }),
-      queryClient.invalidateQueries({ queryKey: ['recovery-dues', activeTenantId] })
-    ]);
+      queryClient.invalidateQueries({ queryKey: ['subscription', activeTenantId] })
+    ];
+    if (targetSet.has('LIVE_ACTIVITIES')) {
+      promises.push(queryClient.invalidateQueries({ queryKey: ['activities-live', activeTenantId] }));
+      promises.push(queryClient.invalidateQueries({ queryKey: ['app-live-dashboard', activeTenantId] }));
+    }
+    if (targetSet.has('TASKS_HUB')) {
+      promises.push(queryClient.invalidateQueries({ queryKey: ['jeenu-tasks-hub', activeTenantId] }));
+    }
+    if (targetSet.has('LEADS')) {
+      promises.push(queryClient.invalidateQueries({ queryKey: ['leads', activeTenantId] }));
+    }
+    if (targetSet.has('MONEY')) {
+      promises.push(queryClient.invalidateQueries({ queryKey: ['invoices', activeTenantId] }));
+      promises.push(queryClient.invalidateQueries({ queryKey: ['recovery-dues', activeTenantId] }));
+    }
+    void Promise.all(promises);
   };
 
   const scrollToEnd = (): void => {
@@ -426,6 +482,46 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     }));
     setMessages((prev) => [...prev, ...stamped]);
     scrollToEnd();
+  };
+
+  const upsertAssistantReply = (replyText: string, uiWidget: JeenuUiWidget | null): void => {
+    const nowIso = new Date().toISOString();
+    if (uiWidget?.type === 'GENERATIVE_UI' && uiWidget.data.surfaceId) {
+      const targetSurfaceId = uiWidget.data.surfaceId;
+      let updatedExisting = false;
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (
+            !updatedExisting &&
+            m.role === 'assistant' &&
+            m.uiWidget?.type === 'GENERATIVE_UI' &&
+            m.uiWidget.data.surfaceId === targetSurfaceId
+          ) {
+            updatedExisting = true;
+            return {
+              ...m,
+              text: replyText,
+              uiWidget,
+              createdAt: nowIso,
+              isLiveSessionMessage: true
+            };
+          }
+          return m;
+        })
+      );
+      if (updatedExisting) {
+        scrollToEnd();
+        return;
+      }
+    }
+
+    appendMessages({
+      id: `a-${Date.now()}-${Math.random()}`,
+      role: 'assistant',
+      text: replyText,
+      uiWidget,
+      isLiveSessionMessage: true
+    });
   };
 
   const sendChatMessage = async (text: string): Promise<void> => {
@@ -456,24 +552,17 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
         setActiveSessionId(response.sessionId);
       }
       void queryClient.invalidateQueries({ queryKey: ['jeenu-history', activeTenantId] });
-      if (
+      if (response.invalidateScreens && response.invalidateScreens.length > 0) {
+        invalidateDashboard(response.invalidateScreens);
+      } else if (
         response.intent === 'DISCOVER_LEADS' ||
         response.intent === 'CAPTURE_LEAD' ||
         response.intent === 'CREATE_META_AD' ||
         response.intent === 'UPDATE_SKILL'
       ) {
-        void queryClient.invalidateQueries({ queryKey: ['leads', activeTenantId] });
-        void queryClient.invalidateQueries({ queryKey: ['activities-live', activeTenantId] });
-        void queryClient.invalidateQueries({ queryKey: ['dashboard-summary', activeTenantId] });
-        void queryClient.invalidateQueries({ queryKey: ['tenant-skills', activeTenantId] });
-        void queryClient.invalidateQueries({ queryKey: ['bot-config', activeTenantId] });
+        invalidateDashboard(['LIVE_ACTIVITIES', 'LEADS', 'TASKS_HUB']);
       }
-      appendMessages({
-        id: `a-${Date.now()}-${Math.random()}`,
-        role: 'assistant',
-        text: response.replyText,
-        uiWidget: response.uiWidget ?? null
-      });
+      upsertAssistantReply(response.replyText, response.uiWidget ?? null);
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Something went wrong';
       appendMessages({
@@ -545,7 +634,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
             }
             void queryClient.invalidateQueries({ queryKey: ['jeenu-history', activeTenantId] });
           })
-          .catch(() => {});
+          .catch(() => { });
       } else {
         const chatResponse = await jeenuService.chat({
           message: transcript,
@@ -556,24 +645,17 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
           setActiveSessionId(chatResponse.sessionId);
         }
         void queryClient.invalidateQueries({ queryKey: ['jeenu-history', activeTenantId] });
-        if (
+        if (chatResponse.invalidateScreens && chatResponse.invalidateScreens.length > 0) {
+          invalidateDashboard(chatResponse.invalidateScreens);
+        } else if (
           chatResponse.intent === 'DISCOVER_LEADS' ||
           chatResponse.intent === 'CAPTURE_LEAD' ||
           chatResponse.intent === 'CREATE_META_AD' ||
           chatResponse.intent === 'UPDATE_SKILL'
         ) {
-          void queryClient.invalidateQueries({ queryKey: ['leads', activeTenantId] });
-          void queryClient.invalidateQueries({ queryKey: ['activities-live', activeTenantId] });
-          void queryClient.invalidateQueries({ queryKey: ['dashboard-summary', activeTenantId] });
-          void queryClient.invalidateQueries({ queryKey: ['tenant-skills', activeTenantId] });
-          void queryClient.invalidateQueries({ queryKey: ['bot-config', activeTenantId] });
+          invalidateDashboard(['LIVE_ACTIVITIES', 'LEADS', 'TASKS_HUB']);
         }
-        appendMessages({
-          id: `a-${Date.now()}-${Math.random()}`,
-          role: 'assistant',
-          text: chatResponse.replyText,
-          uiWidget: chatResponse.uiWidget ?? null
-        });
+        upsertAssistantReply(chatResponse.replyText, chatResponse.uiWidget ?? null);
       }
     } catch (error) {
       appendMessages({
@@ -647,18 +729,138 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     }
   }, [busy, clearPrompt, queuedPrompt]);
 
+  const { pendingFlows, answeredGuidedIds } = useMemo(() => {
+    const dismissedSet = new Set(dismissedFlowIds);
+    const approvedSet = new Set(approvedActionIds);
+    const answered = new Set<string>();
+    const pending: PendingFlowItem[] = [];
+
+    for (let i = 0; i < messages.length; i += 1) {
+      const msg = messages[i]!;
+      if (msg.role !== 'assistant' || !msg.uiWidget) {
+        continue;
+      }
+
+      if (msg.uiWidget.type === 'GUIDED_QUESTIONS') {
+        const wfKey = (msg.uiWidget.data.workflowKey ?? '').trim();
+        let isAnswered = false;
+        for (let j = i + 1; j < messages.length; j += 1) {
+          const nextMsg = messages[j]!;
+          if (nextMsg.role === 'user') {
+            if (
+              wfKey
+                ? nextMsg.text.includes(`[Submitted Answers · ${wfKey}]`)
+                : nextMsg.text.includes('[Submitted Answers')
+            ) {
+              isAnswered = true;
+              break;
+            }
+          }
+          if (
+            nextMsg.role === 'assistant' &&
+            nextMsg.uiWidget?.type === 'GUIDED_QUESTIONS' &&
+            nextMsg.uiWidget.data.workflowKey === wfKey
+          ) {
+            // Superseded by a newer guided form for the same workflow
+            isAnswered = true;
+            break;
+          }
+        }
+        if (isAnswered) {
+          answered.add(msg.id);
+        } else if (!dismissedSet.has(msg.id)) {
+          pending.push({
+            id: msg.id,
+            messageId: msg.id,
+            kind: 'GUIDED_QUESTIONS',
+            title: msg.uiWidget.data.title || 'Details Needed',
+            subtitle:
+              msg.uiWidget.data.subtitle ||
+              `${msg.uiWidget.data.questions.length} quick questions waiting`,
+            statusLabel: 'Input Needed'
+          });
+        }
+      } else if (msg.uiWidget.type === 'ACTION_PREVIEW') {
+        const previewData = msg.uiWidget.data;
+        const pId = previewData.pendingActionId ?? null;
+        const alreadyDone =
+          previewData.executed === true || (pId !== null && approvedSet.has(pId));
+        if (!alreadyDone && !dismissedSet.has(msg.id)) {
+          pending.push({
+            id: msg.id,
+            messageId: msg.id,
+            kind: 'ACTION_PREVIEW',
+            title:
+              previewData.summaryTitle ||
+              previewData.actionName ||
+              previewData.displayName ||
+              'Action Approval',
+            subtitle: previewData.displayName
+              ? `${previewData.displayName} · Ready to approve`
+              : 'Ready for confirmation',
+            statusLabel: 'Approval Needed'
+          });
+        }
+      }
+    }
+
+    return {
+      pendingFlows: pending,
+      answeredGuidedIds: answered
+    };
+  }, [approvedActionIds, dismissedFlowIds, messages]);
+
+  useEffect(() => {
+    if (pendingFlowsSheetOpen && pendingFlows.length === 0) {
+      setPendingFlowsSheetOpen(false);
+    }
+  }, [pendingFlows.length, pendingFlowsSheetOpen]);
+
+  const handleDismissPendingFlow = (flowId: string): void => {
+    lightTap();
+    setDismissedFlowIds((prev) => {
+      if (prev.includes(flowId)) return prev;
+      const updated = [...prev, flowId].slice(-60);
+      if (dismissedFlowsStorageKey) {
+        void AsyncStorage.setItem(dismissedFlowsStorageKey, JSON.stringify(updated)).catch(
+          () => {}
+        );
+      }
+      return updated;
+    });
+  };
+
+  const handleResumePendingFlow = (flow: PendingFlowItem): void => {
+    lightTap();
+    setPendingFlowsSheetOpen(false);
+    if (flow.kind === 'GUIDED_QUESTIONS') {
+      setTimeout(() => {
+        setGuidedOpenNonceMap((prev) => ({
+          ...prev,
+          [flow.messageId]: (prev[flow.messageId] ?? 0) + 1
+        }));
+      }, 180);
+      return;
+    }
+
+    const y = messageYMapRef.current[flow.messageId];
+    if (typeof y === 'number') {
+      setTimeout(() => {
+        scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true });
+      }, 180);
+    } else {
+      scrollToEnd();
+    }
+  };
+
+  const handleMarkActionExecuted = (pendingActionId: string): void => {
+    setApprovedActionIds((prev) =>
+      prev.includes(pendingActionId) ? prev : [...prev, pendingActionId]
+    );
+  };
+
   const recentTasks: ComposerQuickAction[] = useMemo(() => {
     const pills: ComposerQuickAction[] = [];
-
-    if (!isPaidUser) {
-      pills.push({
-        key: 'try_pro',
-        label: 'Try Testing Pro',
-        variant: 'primary',
-        iconKind: 'spark',
-        onPress: () => navigation.navigate('SubscriptionPlans')
-      });
-    }
 
     pills.push({
       key: 'try_skills',
@@ -726,7 +928,6 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   }, [
     activeLeadsCount,
     activeTenant?.businessName,
-    isPaidUser,
     navigation,
     pendingDuesCount,
     quickActionsQuery.data?.actions
@@ -741,6 +942,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
         activeTab={headerTab}
         onSelectTab={setHeaderTab}
         onPressMenu={openSidebar}
+        onPressTasksHub={() => navigation.navigate('AiTasksHub')}
         onPressNotifications={() => navigation.navigate('ActivitiesTab')}
         hasNotificationDot={pendingDuesCount > 0 || activeLeadsCount > 0}
       />
@@ -753,349 +955,353 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
         </View>
       ) : (
         <>
-          {activeTenantId && !isPaidUser && messages.length > 0 ? (
-        <View
-          style={[
-            styles.planWarningBanner,
-            isPlanUrgent
-              ? isDark
-                ? styles.planBannerUrgentDark
-                : styles.planBannerUrgentLight
-              : isDark
-                ? styles.planBannerTrialDark
-                : styles.planBannerTrialLight
-          ]}
-        >
-          <View style={styles.planBannerLeft}>
-            <AlertTriangle
-              size={16}
-              strokeWidth={2.2}
-              color={
-                isPlanUrgent
-                  ? isDark
-                    ? '#F87171'
-                    : '#DC2626'
-                  : isDark
-                    ? '#FBBF24'
-                    : '#D97706'
-              }
-            />
-            <Text
-              numberOfLines={2}
-              style={[
-                styles.planBannerText,
-                {
-                  fontSize: rf(12.5),
-                  lineHeight: rf(17.5),
-                  color: isPlanUrgent
-                    ? isDark
-                      ? '#FECACA'
-                      : '#991B1B'
-                    : isDark
-                      ? '#FDE68A'
-                      : '#92400E'
-                }
-              ]}
-            >
-              {isPlanUrgent
-                ? 'Subscription unpaid or expired — pay now to unlock Pro.'
-                : 'Not a paid Pro user — pay now to activate Pro features.'}
-            </Text>
-          </View>
-          <TouchableOpacity
-            activeOpacity={0.82}
-            onPress={() => {
-              lightTap();
-              navigation.navigate('SubscriptionPlans');
-            }}
-            style={[
-              styles.planPayButton,
-              { backgroundColor: isPlanUrgent ? '#DC2626' : '#D97706' }
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Pay to upgrade to Pro"
-          >
-            <Text style={[styles.planPayButtonText, { fontSize: rf(12) }]}>
-              Pay Now
-            </Text>
-          </TouchableOpacity>
-        </View>
-      ) : null}
 
-      <KeyboardAvoidingView
-        style={styles.flexOne}
-        behavior="padding"
-      >
-        <View style={styles.flexOne}>
-          <ChatJWallpaper />
-          <ScrollView
-            ref={scrollRef}
+          <KeyboardAvoidingView
             style={styles.flexOne}
-            contentContainerStyle={
-              messages.length === 0
-                ? styles.emptyScrollContent
-                : styles.messagesScrollContent
-            }
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            overScrollMode="never"
-            scrollEventThrottle={100}
-            onScroll={handleChatScroll}
-            maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+            behavior="padding"
           >
-          {messages.length === 0 ? (
-            <ChatEmptyState
-              ownerName={firstName}
-              businessName={businessName}
-              simpleMode={simpleMode}
-              disabled={busy}
-              onPressVoiceBill={() => setTriggerVoiceNonce((n) => n + 1)}
-              onPressQuickPrompt={(prompt) => void sendChatMessage(prompt)}
-            />
-          ) : (
-            <>
-              {hasMoreHistory ? (
-                <TouchableOpacity
-                  activeOpacity={0.75}
-                  disabled={loadingOlder}
-                  onPress={() => void loadOlderMessages()}
-                  style={[
-                    styles.loadOlderPill,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border
-                    }
-                  ]}
-                  accessibilityRole="button"
-                >
-                  {loadingOlder ? (
-                    <ActivityIndicator size="small" color={DESIGN_TOKENS.primary} />
-                  ) : (
-                    <Text
-                      style={[
-                        styles.loadOlderText,
-                        { fontSize: rf(12), color: colors.textSecondary }
-                      ]}
-                    >
-                      Load earlier messages
-                    </Text>
-                  )}
-                </TouchableOpacity>
-              ) : null}
-              {messages.map((msg) =>
-                msg.role === 'user' ? (
-                  <View key={msg.id} style={styles.userBubbleRow}>
-                    <View
-                      style={[
-                        styles.userBubble,
-                        {
-                          backgroundColor: isDark
-                            ? '#1E3A8A'
-                            : DESIGN_TOKENS.userBubbleBg,
-                          borderColor: isDark ? '#3B82F6' : '#DCE4FF'
-                        }
-                      ]}
-                    >
-                      <Text
+            <View style={styles.flexOne}>
+              <ChatJWallpaper />
+              <ScrollView
+                ref={scrollRef}
+                style={styles.flexOne}
+                contentContainerStyle={
+                  messages.length === 0
+                    ? styles.emptyScrollContent
+                    : styles.messagesScrollContent
+                }
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                overScrollMode="never"
+                scrollEventThrottle={100}
+                onScroll={handleChatScroll}
+                maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+              >
+                {messages.length === 0 ? (
+                  <ChatEmptyState
+                    ownerName={firstName}
+                    businessName={businessName}
+                    simpleMode={simpleMode}
+                    disabled={busy}
+                    onPressVoiceBill={() => setTriggerVoiceNonce((n) => n + 1)}
+                    onPressQuickPrompt={(prompt) => void sendChatMessage(prompt)}
+                  />
+                ) : (
+                  <>
+                    {hasMoreHistory ? (
+                      <TouchableOpacity
+                        activeOpacity={0.75}
+                        disabled={loadingOlder}
+                        onPress={() => void loadOlderMessages()}
                         style={[
-                          styles.userBubbleText,
+                          styles.loadOlderPill,
                           {
-                            fontSize: rf(15),
-                            lineHeight: rf(21.5),
-                            color: colors.textPrimary
+                            backgroundColor: colors.surface,
+                            borderColor: colors.border
                           }
                         ]}
+                        accessibilityRole="button"
                       >
-                        {msg.text}
-                      </Text>
-                    </View>
-                  </View>
-                ) : msg.uiWidget?.type === 'ACTION_IDEAS' ||
-                  msg.uiWidget?.type === 'ACTION_PREVIEW' ||
-                  msg.uiWidget?.type === 'META_AD_CAMPAIGN' ||
-                  msg.uiWidget?.type === 'META_AD_PREVIEW' ||
-                  msg.uiWidget?.type === 'SOCIAL_POST_PREVIEW' ? (
-                  <View key={msg.id} style={styles.standaloneCardWrap}>
-                    {(() => {
-                      const widgetCard = mapUiWidgetToSkillCard(msg.uiWidget);
-                      if (!widgetCard) {
-                        return null;
-                      }
-                      return (
-                        <SkillActionCard
-                          data={widgetCard}
-                          onTriggerSkill={handleTriggerSkill}
-                          onOpenLeads={() =>
-                            navigation.navigate('MainTabs', {
-                              screen: 'CustomersTab',
-                              params: { segment: 'leads' }
-                            })
-                          }
-                          onOpenLeadDetail={(leadId) =>
-                            navigation.navigate('LeadDetail', { leadId })
-                          }
-                          onOpenChat={handleOpenChatFromLead}
-                          onOpenInvoice={(invoiceId) =>
-                            navigation.navigate('InvoiceDetail', { invoiceId })
-                          }
-                          onOpenDues={() =>
-                            navigation.navigate('MainTabs', {
-                              screen: 'MoneyTab',
-                              params: { segment: 'recovery' }
-                            })
-                          }
-                          onOpenConnections={() =>
-                            navigation.navigate('Apps', { focusAppKey: 'meta_ads' })
-                          }
-                          onOpenApps={(appKey, autoConnect, searchQuery) =>
-                            navigation.navigate(
-                              'Apps',
-                              appKey || searchQuery
-                                ? {
-                                    focusAppKey: appKey,
-                                    autoConnect,
-                                    initialSearch: searchQuery,
-                                    searchTrigger: Date.now()
-                                  }
-                                : undefined
-                            )
-                          }
-                          onRunPrompt={(prompt) => {
-                            void sendChatMessage(prompt);
-                          }}
-                          onMutationComplete={invalidateDashboard}
-                        />
-                      );
-                    })()}
-                  </View>
-                ) : (
-                  <View key={msg.id} style={styles.assistantRow}>
-                    <View style={styles.assistantAvatarCol}>
-                      <JeenuAvatar size="sm" />
-                    </View>
-                    <View style={styles.flexOne}>
-                      <View style={styles.assistantMetaRow}>
                         <Text
                           style={[
-                            styles.assistantName,
-                            { fontSize: rf(14), color: colors.textPrimary }
+                            styles.loadOlderText,
+                            { fontSize: rf(12), color: colors.textSecondary }
                           ]}
                         >
-                          {BOT_BRAND.name}
+                          {loadingOlder ? 'Loading earlier messages...' : 'Load earlier messages'}
                         </Text>
-                        {businessName ? (
+                      </TouchableOpacity>
+                    ) : null}
+
+                    {messages.map((msg) =>
+                      msg.role === 'user' ? (
+                        <View
+                          key={msg.id}
+                          onLayout={(e) => {
+                            messageYMapRef.current[msg.id] = e.nativeEvent.layout.y;
+                          }}
+                          style={styles.userBubbleRow}
+                        >
                           <View
                             style={[
-                              styles.assistantBizChip,
+                              styles.userBubble,
                               {
-                                backgroundColor: isDark ? '#27272A' : '#EEF2F6'
+                                backgroundColor: isDark
+                                  ? '#1E3A8A'
+                                  : DESIGN_TOKENS.userBubbleBg,
+                                borderColor: isDark ? '#3B82F6' : '#DCE4FF'
                               }
                             ]}
                           >
                             <Text
-                              numberOfLines={1}
                               style={[
-                                styles.assistantBizText,
-                                { fontSize: rf(11), color: colors.textSecondary }
+                                styles.userBubbleText,
+                                {
+                                  fontSize: rf(15),
+                                  lineHeight: rf(21.5),
+                                  color: colors.textPrimary
+                                }
                               ]}
                             >
-                              {businessName}
+                              {msg.text}
                             </Text>
                           </View>
-                        ) : null}
-                      </View>
-                      <FormattedBotMessage
-                        text={msg.text}
-                        hasWidget={Boolean(msg.uiWidget)}
-                        onRunPrompt={(prompt) => void sendChatMessage(prompt)}
-                      />
-                      {(() => {
-                        const widgetCard = mapUiWidgetToSkillCard(msg.uiWidget);
-                        if (!widgetCard) {
-                          return null;
-                        }
-                        return (
-                          <SkillActionCard
-                            data={widgetCard}
-                            onTriggerSkill={handleTriggerSkill}
-                            onOpenLeads={() =>
-                              navigation.navigate('MainTabs', {
-                                screen: 'CustomersTab',
-                                params: { segment: 'leads' }
-                              })
+                        </View>
+                      ) : msg.uiWidget?.type === 'GENERATIVE_UI' ||
+                        msg.uiWidget?.type === 'ACTION_IDEAS' ||
+                        msg.uiWidget?.type === 'ACTION_PREVIEW' ||
+                        msg.uiWidget?.type === 'META_AD_CAMPAIGN' ||
+                        msg.uiWidget?.type === 'META_AD_PREVIEW' ||
+                        msg.uiWidget?.type === 'SOCIAL_POST_PREVIEW' ? (
+                        <View
+                          key={msg.id}
+                          onLayout={(e) => {
+                            messageYMapRef.current[msg.id] = e.nativeEvent.layout.y;
+                          }}
+                          style={styles.standaloneCardWrap}
+                        >
+                          {(() => {
+                            const widgetCard = mapUiWidgetToSkillCard(msg.uiWidget);
+                            if (!widgetCard) {
+                              return null;
                             }
-                            onOpenLeadDetail={(leadId) =>
-                              navigation.navigate('LeadDetail', { leadId })
-                            }
-                            onOpenChat={handleOpenChatFromLead}
-                            onOpenInvoice={(invoiceId) =>
-                              navigation.navigate('InvoiceDetail', { invoiceId })
-                            }
-                            onOpenDues={() =>
-                              navigation.navigate('MainTabs', {
-                                screen: 'MoneyTab',
-                                params: { segment: 'recovery' }
-                              })
-                            }
-                            onOpenConnections={() =>
-                              navigation.navigate('Apps', { focusAppKey: 'meta_ads' })
-                            }
-                            onOpenApps={(appKey, autoConnect, searchQuery) =>
-                              navigation.navigate(
-                                'Apps',
-                                appKey || searchQuery
-                                  ? {
-                                      focusAppKey: appKey,
-                                      autoConnect,
-                                      initialSearch: searchQuery,
-                                      searchTrigger: Date.now()
+                            return (
+                              <SkillActionCard
+                                data={widgetCard}
+                                autoOpenGuided={
+                                  Boolean(msg.isLiveSessionMessage) &&
+                                  !answeredGuidedIds.has(msg.id)
+                                }
+                                guidedInitiallySubmitted={answeredGuidedIds.has(msg.id)}
+                                guidedOpenNonce={guidedOpenNonceMap[msg.id] ?? 0}
+                                onActionExecuted={handleMarkActionExecuted}
+                                onTriggerSkill={handleTriggerSkill}
+                                onOpenLeads={() =>
+                                  navigation.navigate('MainTabs', {
+                                    screen: 'CustomersTab',
+                                    params: { segment: 'leads' }
+                                  })
+                                }
+                                onOpenLeadDetail={(leadId) =>
+                                  navigation.navigate('LeadDetail', { leadId })
+                                }
+                                onOpenChat={handleOpenChatFromLead}
+                                onOpenInvoice={(invoiceId) =>
+                                  navigation.navigate('InvoiceDetail', { invoiceId })
+                                }
+                                onOpenDues={() =>
+                                  navigation.navigate('MainTabs', {
+                                    screen: 'MoneyTab',
+                                    params: { segment: 'recovery' }
+                                  })
+                                }
+                                onOpenConnections={() => navigation.navigate('Apps')}
+                                onOpenApps={(appKey, autoConnect, searchQuery) =>
+                                  navigation.navigate(
+                                    'Apps',
+                                    appKey || searchQuery
+                                      ? {
+                                          focusAppKey: appKey,
+                                          autoConnect,
+                                          initialSearch: searchQuery,
+                                          searchTrigger: Date.now()
+                                        }
+                                      : undefined
+                                  )
+                                }
+                                onRunPrompt={(prompt) => {
+                                  void sendChatMessage(prompt);
+                                }}
+                                onMutationComplete={invalidateDashboard}
+                              />
+                            );
+                          })()}
+                        </View>
+                      ) : (
+                        <View
+                          key={msg.id}
+                          onLayout={(e) => {
+                            messageYMapRef.current[msg.id] = e.nativeEvent.layout.y;
+                          }}
+                          style={styles.assistantRow}
+                        >
+                          <View style={styles.assistantAvatarCol}>
+                            <JeenuAvatar size="sm" />
+                          </View>
+                          <View style={styles.flexOne}>
+                            <View style={styles.assistantMetaRow}>
+                              <Text
+                                style={[
+                                  styles.assistantName,
+                                  { fontSize: rf(14), color: colors.textPrimary }
+                                ]}
+                              >
+                                {BOT_BRAND.name}
+                              </Text>
+                              {businessName ? (
+                                <View
+                                  style={[
+                                    styles.assistantBizChip,
+                                    {
+                                      backgroundColor: isDark ? '#27272A' : '#EEF2F6'
                                     }
-                                  : undefined
-                              )
-                            }
-                            onRunPrompt={(prompt) => {
-                              void sendChatMessage(prompt);
-                            }}
-                            onMutationComplete={invalidateDashboard}
-                          />
-                        );
-                      })()}
-                    </View>
-                  </View>
-                )
-              )}
+                                  ]}
+                                >
+                                  <Text
+                                    numberOfLines={1}
+                                    style={[
+                                      styles.assistantBizText,
+                                      { fontSize: rf(11), color: colors.textSecondary }
+                                    ]}
+                                  >
+                                    {businessName}
+                                  </Text>
+                                </View>
+                              ) : null}
+                            </View>
+                            <FormattedBotMessage
+                              text={msg.text}
+                              hasWidget={Boolean(msg.uiWidget)}
+                              onRunPrompt={(prompt) => void sendChatMessage(prompt)}
+                            />
+                            {(() => {
+                              const widgetCard = mapUiWidgetToSkillCard(msg.uiWidget);
+                              if (!widgetCard) {
+                                return null;
+                              }
+                              return (
+                                <SkillActionCard
+                                  data={widgetCard}
+                                  autoOpenGuided={
+                                    Boolean(msg.isLiveSessionMessage) &&
+                                    !answeredGuidedIds.has(msg.id)
+                                  }
+                                  guidedInitiallySubmitted={answeredGuidedIds.has(msg.id)}
+                                  guidedOpenNonce={guidedOpenNonceMap[msg.id] ?? 0}
+                                  onActionExecuted={handleMarkActionExecuted}
+                                  onTriggerSkill={handleTriggerSkill}
+                                  onOpenLeads={() =>
+                                    navigation.navigate('MainTabs', {
+                                      screen: 'CustomersTab',
+                                      params: { segment: 'leads' }
+                                    })
+                                  }
+                                  onOpenLeadDetail={(leadId) =>
+                                    navigation.navigate('LeadDetail', { leadId })
+                                  }
+                                  onOpenChat={handleOpenChatFromLead}
+                                  onOpenInvoice={(invoiceId) =>
+                                    navigation.navigate('InvoiceDetail', { invoiceId })
+                                  }
+                                  onOpenDues={() =>
+                                    navigation.navigate('MainTabs', {
+                                      screen: 'MoneyTab',
+                                      params: { segment: 'recovery' }
+                                    })
+                                  }
+                                  onOpenConnections={() => navigation.navigate('Apps')}
+                                  onOpenApps={(appKey, autoConnect, searchQuery) =>
+                                    navigation.navigate(
+                                      'Apps',
+                                      appKey || searchQuery
+                                        ? {
+                                            focusAppKey: appKey,
+                                            autoConnect,
+                                            initialSearch: searchQuery,
+                                            searchTrigger: Date.now()
+                                          }
+                                        : undefined
+                                    )
+                                  }
+                                  onRunPrompt={(prompt) => {
+                                    void sendChatMessage(prompt);
+                                  }}
+                                  onMutationComplete={invalidateDashboard}
+                                />
+                              );
+                            })()}
+                          </View>
+                        </View>
+                      )
+                    )}
 
-              {busy ? (
-                <View style={styles.busyRow}>
-                  <JeenuAvatar size="sm" />
-                  <View
-                    style={[
-                      styles.busyBubble,
-                      {
-                        backgroundColor: colors.surface,
-                        borderColor: colors.border
-                      }
-                    ]}
-                  >
-                    <ActivityIndicator
-                      size="small"
-                      color={isDark ? '#60A5FA' : '#0052CC'}
-                    />
-                    <Text
-                      style={[
-                        styles.busyText,
-                        { fontSize: rf(13), color: colors.textSecondary }
-                      ]}
-                    >
-                      Jeenu is thinking...
-                    </Text>
-                  </View>
-                </View>
-              ) : null}
-            </>
-          )}
-          </ScrollView>
-        </View>
+                    {busy ? (
+                      <View style={styles.busyRow}>
+                        <JeenuAvatar size="sm" />
+                        <View
+                          style={[
+                            styles.busyBubble,
+                            {
+                              backgroundColor: colors.surface,
+                              borderColor: colors.border
+                            }
+                          ]}
+                        >
+                          <ActivityIndicator
+                            size="small"
+                            color={isDark ? '#60A5FA' : '#0052CC'}
+                          />
+                          <Text
+                            style={[
+                              styles.busyText,
+                              { fontSize: rf(13), color: colors.textSecondary }
+                            ]}
+                          >
+                            Jeenu is thinking...
+                          </Text>
+                        </View>
+                      </View>
+                    ) : null}
+                  </>
+                )}
+              </ScrollView>
+            </View>
+
+        {pendingFlows.length > 0 ? (
+          <View style={styles.pendingFlowsBarWrap}>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => {
+                lightTap();
+                setPendingFlowsSheetOpen(true);
+              }}
+              style={[
+                styles.pendingFlowsPill,
+                {
+                  backgroundColor: isDark ? '#451A03' : '#FFFBEB',
+                  borderColor: isDark ? '#B45309' : '#FCD34D'
+                }
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${pendingFlows.length} pending flows`}
+            >
+              <Clock
+                size={14}
+                strokeWidth={2.2}
+                color={isDark ? '#FBBF24' : '#B45309'}
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.pendingFlowsPillText,
+                  {
+                    fontSize: rf(12.2),
+                    color: isDark ? '#FDE68A' : '#92400E'
+                  }
+                ]}
+              >
+                {pendingFlows.length === 1
+                  ? `1 Pending Flow · ${pendingFlows[0]!.title}`
+                  : `${pendingFlows.length} Pending Flows · Tap to resume`}
+              </Text>
+              <ChevronRight
+                size={14}
+                strokeWidth={2.2}
+                color={isDark ? '#FBBF24' : '#B45309'}
+              />
+            </TouchableOpacity>
+          </View>
+        ) : null}
 
         <ChatComposer
           onSendText={handleSendText}
@@ -1213,6 +1419,102 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
               </Text>
             </View>
           </TouchableOpacity>
+        </View>
+      </ModalSheet>
+
+      <ModalSheet
+        visible={pendingFlowsSheetOpen}
+        title="Pending Flows"
+        onClose={() => setPendingFlowsSheetOpen(false)}
+      >
+        <View style={styles.pendingSheetList}>
+          {pendingFlows.map((flow) => {
+            const isApproval = flow.kind === 'ACTION_PREVIEW';
+            return (
+              <View
+                key={flow.id}
+                style={[
+                  styles.pendingSheetRow,
+                  {
+                    backgroundColor: isDark ? colors.elevated : '#F8FAFC',
+                    borderColor: colors.border
+                  }
+                ]}
+              >
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => handleResumePendingFlow(flow)}
+                  style={styles.pendingSheetMainTap}
+                  accessibilityRole="button"
+                >
+                  <View style={styles.pendingSheetTitleRow}>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.pendingSheetTitle,
+                        { fontSize: rf(14), color: colors.textPrimary }
+                      ]}
+                    >
+                      {flow.title}
+                    </Text>
+                    <View
+                      style={[
+                        styles.pendingStatusBadge,
+                        {
+                          backgroundColor: isApproval
+                            ? isDark
+                              ? '#052E16'
+                              : '#DCFCE7'
+                            : isDark
+                              ? '#451A03'
+                              : '#FEF3C7'
+                        }
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.pendingStatusText,
+                          {
+                            color: isApproval
+                              ? isDark
+                                ? '#4ADE80'
+                                : '#15803D'
+                              : isDark
+                                ? '#FCD34D'
+                                : '#B45309'
+                          }
+                        ]}
+                      >
+                        {flow.statusLabel}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.pendingSheetSub,
+                      { fontSize: rf(12), color: colors.textSecondary }
+                    ]}
+                  >
+                    {flow.subtitle}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  activeOpacity={0.75}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  onPress={() => handleDismissPendingFlow(flow.id)}
+                  style={[
+                    styles.pendingDismissBtn,
+                    { backgroundColor: isDark ? '#27272A' : '#E2E8F0' }
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Dismiss ${flow.title}`}
+                >
+                  <X size={14} strokeWidth={2.2} color={colors.textSecondary} />
+                </TouchableOpacity>
+              </View>
+            );
+          })}
         </View>
       </ModalSheet>
 
@@ -1388,5 +1690,68 @@ const styles = StyleSheet.create({
   attachOptionSub: {
     marginTop: 2,
     fontFamily: FONT_FAMILY.regular
+  },
+  pendingFlowsBarWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 4,
+    paddingBottom: 2
+  },
+  pendingFlowsPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 7
+  },
+  pendingFlowsPillText: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.semibold
+  },
+  pendingSheetList: {
+    gap: 10
+  },
+  pendingSheetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 12
+  },
+  pendingSheetMainTap: {
+    flex: 1,
+    gap: 4
+  },
+  pendingSheetTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8
+  },
+  pendingSheetTitle: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.bold,
+    fontWeight: '700'
+  },
+  pendingStatusBadge: {
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2
+  },
+  pendingStatusText: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 10.5
+  },
+  pendingSheetSub: {
+    fontFamily: FONT_FAMILY.regular
+  },
+  pendingDismissBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center'
   }
 });

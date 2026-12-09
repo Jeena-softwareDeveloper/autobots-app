@@ -2,10 +2,8 @@ import {
   ArrowUp,
   LayoutGrid,
   Megaphone,
-  Mic,
   Plus,
-  Sparkles,
-  Square
+  Sparkles
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -20,14 +18,6 @@ import {
   TouchableOpacity,
   View
 } from 'react-native';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withSequence,
-  withTiming
-} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   cancelRecording,
@@ -87,8 +77,6 @@ export function ChatComposer({
   const interimRef = useRef('');
   const lastTriggerRef = useRef(0);
 
-  const pulseScale = useSharedValue(1);
-
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
@@ -99,25 +87,6 @@ export function ChatComposer({
       hideSub.remove();
     };
   }, []);
-
-  useEffect(() => {
-    if (!listening) {
-      pulseScale.value = 1;
-      return;
-    }
-    pulseScale.value = withRepeat(
-      withSequence(
-        withTiming(1.08, { duration: 480, easing: Easing.inOut(Easing.ease) }),
-        withTiming(1, { duration: 480, easing: Easing.inOut(Easing.ease) })
-      ),
-      -1,
-      false
-    );
-  }, [listening, pulseScale]);
-
-  const micPulseStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pulseScale.value }]
-  }));
 
   const appendRecognizedSegment = useCallback((segment: string) => {
     const cleaned = segment.trim();
@@ -357,8 +326,8 @@ export function ChatComposer({
             ]}
           >
             {recordingFallback
-              ? 'Recording audio — tap stop when done'
-              : 'Listening — speak naturally in English or Tamil'}
+              ? 'Recording audio â€” tap stop when done'
+              : 'Listening â€” speak naturally in English or Tamil'}
           </Text>
         </View>
       ) : null}
@@ -455,6 +424,23 @@ export function ChatComposer({
           }
         ]}
       >
+        <TouchableOpacity
+          activeOpacity={0.78}
+          onPress={() => {
+            lightTap();
+            onPressAttach?.();
+          }}
+          disabled={busy}
+          style={[
+            styles.circleActionBtn,
+            { backgroundColor: secondaryPillBg }
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel="Attach price list or create GST invoice"
+        >
+          <Plus size={18} strokeWidth={2.2} color={colors.textPrimary} />
+        </TouchableOpacity>
+
         <TextInput
           value={displayedText}
           onChangeText={(next) => {
@@ -472,7 +458,7 @@ export function ChatComposer({
             styles.input,
             {
               fontSize: rf(15.5),
-              lineHeight: rf(21),
+              lineHeight: rf(20),
               color: colors.textPrimary
             }
           ]}
@@ -481,71 +467,25 @@ export function ChatComposer({
           onSubmitEditing={handleSend}
         />
 
-        <View style={styles.controlsRow}>
-          <View style={styles.controlsLeft}>
+        <View style={styles.controlsRight}>
+          
+
+          {hasText && !recordingFallback ? (
             <TouchableOpacity
-              activeOpacity={0.78}
-              onPress={() => {
-                lightTap();
-                onPressAttach?.();
-              }}
+              activeOpacity={0.82}
+              onPress={handleSend}
               disabled={busy}
-              style={[
-                styles.circleActionBtn,
-                { backgroundColor: secondaryPillBg }
-              ]}
+              style={[styles.circleActionBtn, { backgroundColor: sendBg }]}
               accessibilityRole="button"
-              accessibilityLabel="Attach price list or create GST invoice"
+              accessibilityLabel="Send message"
             >
-              <Plus size={18} strokeWidth={2.2} color={colors.textPrimary} />
+              {busy ? (
+                <ActivityIndicator size="small" color={sendFg} />
+              ) : (
+                <ArrowUp size={18} strokeWidth={2.4} color={sendFg} />
+              )}
             </TouchableOpacity>
-          </View>
-
-          <View style={styles.controlsRight}>
-            <Animated.View style={micPulseStyle}>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={() => void handleToggleMic()}
-                disabled={busy}
-                style={[
-                  styles.circleActionBtn,
-                  {
-                    backgroundColor: listening ? '#DC2626' : secondaryPillBg
-                  }
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={listening ? 'Stop voice input' : 'Start voice input'}
-              >
-                {listening ? (
-                  <Square
-                    size={13}
-                    strokeWidth={2.2}
-                    color="#FFFFFF"
-                    fill="#FFFFFF"
-                  />
-                ) : (
-                  <Mic size={17} strokeWidth={2.1} color={colors.textPrimary} />
-                )}
-              </TouchableOpacity>
-            </Animated.View>
-
-            {hasText && !recordingFallback ? (
-              <TouchableOpacity
-                activeOpacity={0.82}
-                onPress={handleSend}
-                disabled={busy}
-                style={[styles.circleActionBtn, { backgroundColor: sendBg }]}
-                accessibilityRole="button"
-                accessibilityLabel="Send message"
-              >
-                {busy ? (
-                  <ActivityIndicator size="small" color={sendFg} />
-                ) : (
-                  <ArrowUp size={18} strokeWidth={2.4} color={sendFg} />
-                )}
-              </TouchableOpacity>
-            ) : null}
-          </View>
+          ) : null}
         </View>
       </View>
     </View>
@@ -602,35 +542,28 @@ const styles = StyleSheet.create({
   },
   composerBox: {
     marginHorizontal: 12,
-    borderRadius: 24,
+    borderRadius: 26,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 10,
-    gap: 10
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 6
   },
   input: {
-    minHeight: 28,
+    flex: 1,
+    minHeight: 36,
     maxHeight: 110,
-    paddingHorizontal: 4,
-    paddingVertical: 2,
+    paddingHorizontal: 6,
+    paddingTop: Platform.OS === 'ios' ? 8 : 7,
+    paddingBottom: Platform.OS === 'ios' ? 8 : 7,
+    textAlignVertical: 'center',
     fontFamily: FONT_FAMILY.regular
-  },
-  controlsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8
-  },
-  controlsLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8
   },
   controlsRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8
+    gap: 6
   },
   circleActionBtn: {
     width: 36,

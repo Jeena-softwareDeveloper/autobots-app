@@ -23,6 +23,8 @@ import { CARD_ELEVATION, DESIGN_TOKENS } from '../../theme/tokens';
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
 
+import type { InvalidateScreenTarget } from '../../types/jeenu.types';
+
 export interface ActionPreviewCardProps {
   pendingActionId?: string | null;
   initiallyExecuted?: boolean;
@@ -35,7 +37,8 @@ export interface ActionPreviewCardProps {
   inputs: Record<string, unknown>;
   initialResult?: Record<string, unknown> | null;
   onEditPrompt?: (prompt: string) => void;
-  onMutationComplete?: () => void;
+  onMutationComplete?: (invalidateScreens?: InvalidateScreenTarget[]) => void;
+  onExecuted?: (pendingActionId: string) => void;
 }
 
 function formatInputLabel(rawKey: string): string {
@@ -83,7 +86,8 @@ export function ActionPreviewCard({
   inputs,
   initialResult = null,
   onEditPrompt,
-  onMutationComplete
+  onMutationComplete,
+  onExecuted
 }: ActionPreviewCardProps): React.JSX.Element {
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
@@ -141,11 +145,14 @@ export function ActionPreviewCard({
         decision: 'APPROVE'
       });
       setExecuted(true);
+      if (pendingActionId) {
+        onExecuted?.(pendingActionId);
+      }
       if (res.result) {
         setResultData(res.result);
       }
       successPulse();
-      onMutationComplete?.();
+      onMutationComplete?.(res.invalidateScreens);
       showToast({
         type: 'success',
         message: `${displayName}: ${actionName} executed!`

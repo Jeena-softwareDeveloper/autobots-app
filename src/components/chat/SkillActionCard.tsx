@@ -38,7 +38,9 @@ import type { Invoice, VoiceParseDraft } from '../../types/billing.types';
 import type { IntegrationAuthType } from '../../types/integrations.types';
 import type {
   ConnectAppAlternative,
+  GenerativeUiWidgetData,
   GuidedQuestionItem,
+  InvalidateScreenTarget,
   MetaAdCampaignResult
 } from '../../types/jeenu.types';
 import type { Lead } from '../../types/lead.types';
@@ -49,6 +51,7 @@ import { formatIsoDateInput, formatShortDate } from '../../utils/date';
 import { normalizeIndianPhone } from '../../utils/phone';
 import { ActionPreviewCard } from './ActionPreviewCard';
 import { TaskMenuCard, type TaskMenuItem } from './FormattedBotMessage';
+import { GenerativeUiCard } from './GenerativeUiCard';
 import { GuidedQuestionsCard } from './GuidedQuestionsCard';
 
 export type SkillKey =
@@ -61,102 +64,106 @@ export type SkillKey =
 
 export type SkillCardData =
   | {
-      skill: 'dailyBrief';
-      summary: DashboardSummary | null;
-      leadsTodayCount: number;
-      billedTodayPaise: string;
-      overdueTotalPaise: string;
-      overdueCount: number;
-      collectedTodayPaise: string;
-      metaConnected: boolean;
-      whatsappConnected: boolean;
-      upiConnected: boolean;
-    }
+    skill: 'dailyBrief';
+    summary: DashboardSummary | null;
+    leadsTodayCount: number;
+    billedTodayPaise: string;
+    overdueTotalPaise: string;
+    overdueCount: number;
+    collectedTodayPaise: string;
+    metaConnected: boolean;
+    whatsappConnected: boolean;
+    upiConnected: boolean;
+  }
   | {
-      skill: 'discoverLeads';
-      initialCategory: string;
-      initialCity: string;
-      alreadyQueued: boolean;
-    }
+    skill: 'discoverLeads';
+    initialCategory: string;
+    initialCity: string;
+    alreadyQueued: boolean;
+  }
   | {
-      skill: 'hotLeads';
-      leads: Lead[];
-      filterLabel: string;
-    }
+    skill: 'hotLeads';
+    leads: Lead[];
+    filterLabel: string;
+  }
   | {
-      skill: 'draftInvoice';
-      draft: VoiceParseDraft;
-    }
+    skill: 'draftInvoice';
+    draft: VoiceParseDraft;
+  }
   | {
-      skill: 'metaAdCampaign';
-      result: MetaAdCampaignResult;
-      pendingActionId?: string | null;
-    }
+    skill: 'metaAdCampaign';
+    result: MetaAdCampaignResult;
+    pendingActionId?: string | null;
+  }
   | {
-      skill: 'actionPreview';
-      pendingActionId?: string | null;
-      executed?: boolean;
-      appKey: string;
-      displayName: string;
-      logoUrl?: string | null;
-      actionKey: string;
-      actionName: string;
-      summaryTitle?: string;
-      inputs: Record<string, unknown>;
-      result?: Record<string, unknown> | null;
-    }
+    skill: 'actionPreview';
+    pendingActionId?: string | null;
+    executed?: boolean;
+    appKey: string;
+    displayName: string;
+    logoUrl?: string | null;
+    actionKey: string;
+    actionName: string;
+    summaryTitle?: string;
+    inputs: Record<string, unknown>;
+    result?: Record<string, unknown> | null;
+  }
   | {
-      skill: 'socialPostPreview';
-      pendingActionId?: string | null;
-      displayName: string;
-      actionName: string;
-      payload: Record<string, unknown>;
-    }
+    skill: 'socialPostPreview';
+    pendingActionId?: string | null;
+    displayName: string;
+    actionName: string;
+    payload: Record<string, unknown>;
+  }
   | {
-      skill: 'overdueDues';
-      dues: RecoveryDueItem[];
-      overdueTotalPaise: string;
-      overdueCount: number;
-    }
+    skill: 'overdueDues';
+    dues: RecoveryDueItem[];
+    overdueTotalPaise: string;
+    overdueCount: number;
+  }
   | {
-      skill: 'sendUpiLinks';
-      dues: RecoveryDueItem[];
-    }
+    skill: 'sendUpiLinks';
+    dues: RecoveryDueItem[];
+  }
   | {
-      skill: 'connectApp';
-      appKey: string;
-      displayName: string;
-      description: string;
-      authType: IntegrationAuthType;
-      hasPlatformCredentials: boolean;
-      requestedGoal: string | null;
-      searchQuery?: string | null;
-      alternatives?: ConnectAppAlternative[];
-    }
+    skill: 'connectApp';
+    appKey: string;
+    displayName: string;
+    description: string;
+    authType: IntegrationAuthType;
+    hasPlatformCredentials: boolean;
+    requestedGoal: string | null;
+    searchQuery?: string | null;
+    alternatives?: ConnectAppAlternative[];
+  }
   | {
-      skill: 'actionIdeas';
-      topic: string;
-      ideas: Array<{
-        title: string;
-        impact: string;
-        steps: string[];
-        appRequired?: string | null;
-        promptToExecute: string;
-      }>;
-    }
-  | {
-      skill: 'taskMenu';
-      tasks: TaskMenuItem[];
-      footerHint?: string;
-    }
-  | {
-      skill: 'guidedQuestions';
-      workflowKey: string;
+    skill: 'actionIdeas';
+    topic: string;
+    ideas: Array<{
       title: string;
-      subtitle?: string;
-      submitLabel?: string;
-      questions: GuidedQuestionItem[];
-    };
+      impact: string;
+      steps: string[];
+      appRequired?: string | null;
+      promptToExecute: string;
+    }>;
+  }
+  | {
+    skill: 'taskMenu';
+    tasks: TaskMenuItem[];
+    footerHint?: string;
+  }
+  | {
+    skill: 'guidedQuestions';
+    workflowKey: string;
+    title: string;
+    subtitle?: string;
+    submitLabel?: string;
+    questions: GuidedQuestionItem[];
+  }
+  | {
+    skill: 'generativeUi';
+    data: GenerativeUiWidgetData;
+  };
 
 export interface SkillActionCardProps {
   data: SkillCardData;
@@ -169,7 +176,11 @@ export interface SkillActionCardProps {
   onOpenConnections: () => void;
   onOpenApps?: (appKey?: string, autoConnect?: boolean, searchQuery?: string) => void;
   onRunPrompt?: (prompt: string) => void;
-  onMutationComplete?: () => void;
+  onMutationComplete?: (invalidateScreens?: InvalidateScreenTarget[]) => void;
+  autoOpenGuided?: boolean;
+  guidedInitiallySubmitted?: boolean;
+  guidedOpenNonce?: number;
+  onActionExecuted?: (pendingActionId: string) => void;
 }
 
 const PRESET_CATEGORIES = ['Hardware Shops', 'Textiles', 'Electricals', 'Clinics'];
@@ -196,7 +207,11 @@ export function SkillActionCard({
   onOpenConnections,
   onOpenApps,
   onRunPrompt,
-  onMutationComplete
+  onMutationComplete,
+  autoOpenGuided = false,
+  guidedInitiallySubmitted = false,
+  guidedOpenNonce = 0,
+  onActionExecuted
 }: SkillActionCardProps): React.JSX.Element {
   const queryClient = useQueryClient();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
@@ -314,7 +329,7 @@ export function SkillActionCard({
 
         const result = await launchOAuthFlow(
           res.authUrl || res.authorizationUrl,
-          target.appKey === 'whatsapp' ? 'oauth/whatsapp' : 'oauth/callback'
+          'oauth/callback'
         );
         void queryClient.invalidateQueries({
           queryKey: ['integrations-catalog', activeTenantId]
@@ -621,9 +636,16 @@ export function SkillActionCard({
         subtitle={data.subtitle}
         submitLabel={data.submitLabel}
         questions={data.questions}
+        autoOpen={autoOpenGuided}
+        initiallySubmitted={guidedInitiallySubmitted}
+        openNonce={guidedOpenNonce}
         onSubmitAnswers={onRunPrompt}
       />
     );
+  }
+
+  if (data.skill === 'generativeUi') {
+    return <GenerativeUiCard data={data.data} onRunPrompt={onRunPrompt} />;
   }
 
   if (data.skill === 'taskMenu') {
@@ -732,6 +754,7 @@ export function SkillActionCard({
         initialResult={data.result}
         onEditPrompt={onRunPrompt}
         onMutationComplete={onMutationComplete}
+        onExecuted={onActionExecuted}
       />
     );
   }
@@ -791,9 +814,8 @@ export function SkillActionCard({
             className="flex-row items-center gap-1.5 rounded-full px-2.5 py-1"
           >
             <View
-              className={`h-1.5 w-1.5 rounded-full ${
-                socialPostApproved ? 'bg-[#16A34A]' : 'bg-[#D97706]'
-              }`}
+              className={`h-1.5 w-1.5 rounded-full ${socialPostApproved ? 'bg-[#16A34A]' : 'bg-[#D97706]'
+                }`}
             />
             <Text
               style={{
@@ -940,9 +962,8 @@ export function SkillActionCard({
             className="flex-row items-center gap-1.5 rounded-full px-2.5 py-1"
           >
             <View
-              className={`h-1.5 w-1.5 rounded-full ${
-                isLive ? 'bg-[#16A34A]' : 'bg-[#D97706]'
-              }`}
+              className={`h-1.5 w-1.5 rounded-full ${isLive ? 'bg-[#16A34A]' : 'bg-[#D97706]'
+                }`}
             />
             <Text
               style={{
@@ -1049,11 +1070,7 @@ export function SkillActionCard({
           <Pressable
             onPress={() => {
               lightTap();
-              if (onOpenApps) {
-                onOpenApps('meta_ads', true);
-              } else {
-                onOpenConnections();
-              }
+              onOpenConnections();
             }}
             className="min-h-[44px] flex-row items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-4"
             accessibilityRole="button"
@@ -1087,9 +1104,8 @@ export function SkillActionCard({
               <Pressable
                 onPress={() => void handleToggleCampaignStatus()}
                 disabled={metaAdBusy}
-                className={`min-h-[44px] flex-1 flex-row items-center justify-center gap-1.5 rounded-xl px-4 ${
-                  isLive ? 'bg-[#D97706]' : 'bg-[#2563EB]'
-                }`}
+                className={`min-h-[44px] flex-1 flex-row items-center justify-center gap-1.5 rounded-xl px-4 ${isLive ? 'bg-[#D97706]' : 'bg-[#2563EB]'
+                  }`}
                 accessibilityRole="button"
               >
                 {metaAdBusy ? (
@@ -1547,9 +1563,8 @@ export function SkillActionCard({
               <Pressable
                 onPress={() => void handleLaunchOutreach()}
                 disabled={outreachBusy || outreachSent}
-                className={`min-h-[38px] flex-1 flex-row items-center justify-center gap-1.5 rounded-xl px-3 ${
-                  outreachSent ? 'bg-[#16A34A]' : 'bg-[#2563EB]'
-                }`}
+                className={`min-h-[38px] flex-1 flex-row items-center justify-center gap-1.5 rounded-xl px-3 ${outreachSent ? 'bg-[#16A34A]' : 'bg-[#2563EB]'
+                  }`}
                 accessibilityRole="button"
               >
                 {outreachBusy ? (
@@ -1620,11 +1635,11 @@ export function SkillActionCard({
           ...(draft.matchedLeadId
             ? { leadId: draft.matchedLeadId }
             : {
-                customer: {
-                  contactName: customerName,
-                  contactPhone: normalizedPhone ?? ''
-                }
-              }),
+              customer: {
+                contactName: customerName,
+                contactPhone: normalizedPhone ?? ''
+              }
+            }),
           dueDate,
           items: draft.items.map((item) => ({
             itemName: item.itemName,
@@ -1874,9 +1889,8 @@ export function SkillActionCard({
                   onPress={() => void handleSendSingleUpi(due.id)}
                   disabled={sending || sent}
                   style={sent ? { backgroundColor: softGreenBg } : undefined}
-                  className={`min-h-[32px] items-center justify-center rounded-lg px-2.5 ${
-                    sent ? '' : 'bg-[#2563EB]'
-                  }`}
+                  className={`min-h-[32px] items-center justify-center rounded-lg px-2.5 ${sent ? '' : 'bg-[#2563EB]'
+                    }`}
                   accessibilityRole="button"
                 >
                   {sending ? (
@@ -2086,9 +2100,8 @@ export function SkillActionCard({
                       onPress={() => void handleSendSingleUpi(due.id)}
                       disabled={sending || sent || sendingAllUpi || markingPaid}
                       style={sent ? { backgroundColor: softGreenBg } : undefined}
-                      className={`min-h-[32px] flex-1 flex-row items-center justify-center gap-1 rounded-lg px-2.5 ${
-                        sent ? '' : 'bg-[#2563EB]'
-                      }`}
+                      className={`min-h-[32px] flex-1 flex-row items-center justify-center gap-1 rounded-lg px-2.5 ${sent ? '' : 'bg-[#2563EB]'
+                        }`}
                       accessibilityRole="button"
                     >
                       {sending ? (
@@ -2147,9 +2160,8 @@ export function SkillActionCard({
                 <Text style={{ fontSize: 12.5, fontWeight: '600' }} className="text-white">
                   {data.dues.every((d) => sentDueIds[d.id] || paidDueIds[d.id])
                     ? 'All Follow-Ups Sent'
-                    : `Send All WhatsApp Follow-Ups (${
-                        data.dues.filter((d) => !sentDueIds[d.id] && !paidDueIds[d.id]).length
-                      })`}
+                    : `Send All WhatsApp Follow-Ups (${data.dues.filter((d) => !sentDueIds[d.id] && !paidDueIds[d.id]).length
+                    })`}
                 </Text>
               </>
             )}
