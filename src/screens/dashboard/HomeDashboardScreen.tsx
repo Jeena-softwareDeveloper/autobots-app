@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -7,6 +8,8 @@ import React, { type ComponentRef, useEffect, useMemo, useRef, useState } from '
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   ScrollView,
   StyleSheet,
   Text,
@@ -56,11 +59,25 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<AppStackParamList>
 >;
 
+const CHAT_RETENTION_MS = 2 * 24 * 60 * 60 * 1000;
+
 interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
   uiWidget?: JeenuUiWidget | null;
+  createdAt?: string;
+}
+
+function filterWithinTwoDays(items: ChatMessage[]): ChatMessage[] {
+  const cutoffMs = Date.now() - CHAT_RETENTION_MS;
+  return items.filter((item) => {
+    if (!item.createdAt) {
+      return true;
+    }
+    const ts = Date.parse(item.createdAt);
+    return Number.isNaN(ts) || ts >= cutoffMs;
+  });
 }
 
 function mapUiWidgetToSkillCard(uiWidget?: JeenuUiWidget | null): SkillCardData | null {
@@ -126,6 +143,20 @@ function mapUiWidgetToSkillCard(uiWidget?: JeenuUiWidget | null): SkillCardData 
           note: null
         }
       };
+    case 'ACTION_PREVIEW':
+      return {
+        skill: 'actionPreview',
+        pendingActionId: uiWidget.data.pendingActionId ?? null,
+        executed: Boolean(uiWidget.data.executed),
+        appKey: uiWidget.data.appKey,
+        displayName: uiWidget.data.displayName,
+        logoUrl: uiWidget.data.logoUrl ?? null,
+        actionKey: uiWidget.data.actionKey,
+        actionName: uiWidget.data.actionName,
+        summaryTitle: uiWidget.data.summaryTitle,
+        inputs: uiWidget.data.inputs ?? {},
+        result: uiWidget.data.result ?? null
+      };
     case 'SOCIAL_POST_PREVIEW':
       return {
         skill: 'socialPostPreview',
@@ -180,7 +211,6 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   const profile = useAuthStore((s) => s.profile);
   const openSidebar = useSidebarStore((s) => s.openSidebar);
   const queuedPrompt = useSidebarStore((s) => s.queuedPrompt);
-  const resetChatNonce = useSidebarStore((s) => s.resetChatNonce);
   const homeTabNonce = useSidebarStore((s) => s.homeTabNonce);
   const clearPrompt = useSidebarStore((s) => s.clearPrompt);
   const simpleMode = useUiPreferencesStore((s) => s.simpleMode);
@@ -191,8 +221,144 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [attachSheetOpen, setAttachSheetOpen] = useState(false);
   const [triggerVoiceNonce, setTriggerVoiceNonce] = useState(0);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [hasMoreHistory, setHasMoreHistory] = useState(false);
+  const [nextHistoryCursor, setNextHistoryCursor] = useState<string | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [busy, setBusy] = useState(false);
+  const lastLoadedTenantRef = useRef<string | null>(null);
+  const loadingOlderRef = useRef(false);
+
+  const chatCacheKey = activeTenantId ? `jeenu_chat_v1_${activeTenantId}` : null;
+
+  useEffect(() => {
+    if (!activeTenantId) {
+      setMessages([]);
+      setActiveSessionId(null);
+      setHasMoreHistory(false);
+      setNextHistoryCursor(null);
+      return;
+    }
+
+    let cancelled = false;
+    const isTenantSwitch = lastLoadedTenantRef.current !== activeTenantId;
+    lastLoadedTenantRef.current = activeTenantId;
+
+    const loadPersistedChat = async (): Promise<void> => {
+      if (isTenantSwitch) {
+        try {
+          const cachedRaw = await AsyncStorage.getItem(`jeenu_chat_v1_${activeTenantId}`);
+          if (!cancelled && cachedRaw) {
+            const parsed = JSON.parse(cachedRaw) as {
+              sessionId?: string | null;
+              messages?: ChatMessage[];
+            };
+            if (Array.isArray(parsed.messages)) {
+              const validRecent = filterWithinTwoDays(parsed.messages);
+              setActiveSessionId(validRecent.length > 0 ? (parsed.sessionId ?? null) : null);
+              setMessages(validRecent);
+            }
+          } else if (!cancelled) {
+            setActiveSessionId(null);
+            setMessages([]);
+          }
+        } catch {
+          // ignore local cache read failure
+        }
+      }
+
+      try {
+        const res = await jeenuService.getHistory({ limit: 20 });
+        if (cancelled) {
+          return;
+        }
+        setActiveSessionId(res.sessionId);
+        setHasMoreHistory(res.hasMore);
+        setNextHistoryCursor(res.nextCursor);
+        const hydrated: ChatMessage[] = res.messages.map((m) => ({
+          id: m.id,
+          role: m.role,
+          text: m.text,
+          uiWidget: m.uiWidget ?? null,
+          createdAt: m.createdAt
+        }));
+        setMessages(hydrated);
+        if (res.messages.length > 0) {
+          setTimeout(() => {
+            scrollRef.current?.scrollToEnd({ animated: false });
+          }, 120);
+        }
+      } catch {
+        // retain local cached messages when offline
+      }
+    };
+
+    void loadPersistedChat();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTenantId]);
+
+  useEffect(() => {
+    if (!chatCacheKey) {
+      return;
+    }
+    void AsyncStorage.setItem(
+      chatCacheKey,
+      JSON.stringify({
+        sessionId: activeSessionId,
+        messages: filterWithinTwoDays(messages).slice(-20)
+      })
+    ).catch(() => {});
+  }, [activeSessionId, chatCacheKey, messages]);
+
+  const loadOlderMessages = async (): Promise<void> => {
+    if (
+      !activeSessionId ||
+      !hasMoreHistory ||
+      !nextHistoryCursor ||
+      loadingOlderRef.current
+    ) {
+      return;
+    }
+    loadingOlderRef.current = true;
+    setLoadingOlder(true);
+    try {
+      const res = await jeenuService.getHistory({
+        sessionId: activeSessionId,
+        beforeId: nextHistoryCursor,
+        limit: 20
+      });
+      setHasMoreHistory(res.hasMore);
+      setNextHistoryCursor(res.nextCursor);
+      if (res.messages.length > 0) {
+        const older: ChatMessage[] = res.messages.map((m) => ({
+          id: m.id,
+          role: m.role,
+          text: m.text,
+          uiWidget: m.uiWidget ?? null,
+          createdAt: m.createdAt
+        }));
+        setMessages((prev) => {
+          const existingIds = new Set(prev.map((p) => p.id));
+          const uniqueOlder = older.filter((m) => !existingIds.has(m.id));
+          return [...uniqueOlder, ...prev];
+        });
+      }
+    } catch {
+      // keep existing messages if pagination fails temporarily
+    } finally {
+      loadingOlderRef.current = false;
+      setLoadingOlder(false);
+    }
+  };
+
+  const handleChatScroll = (event: NativeSyntheticEvent<NativeScrollEvent>): void => {
+    if (event.nativeEvent.contentOffset.y <= 48 && hasMoreHistory && !loadingOlderRef.current) {
+      void loadOlderMessages();
+    }
+  };
 
   const liveActivitiesQuery = useQuery({
     queryKey: ['activities-live', activeTenantId, 'all'],
@@ -253,7 +419,12 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   };
 
   const appendMessages = (...next: ChatMessage[]): void => {
-    setMessages((prev) => [...prev, ...next]);
+    const nowIso = new Date().toISOString();
+    const stamped = next.map((m) => ({
+      ...m,
+      createdAt: m.createdAt ?? nowIso
+    }));
+    setMessages((prev) => [...prev, ...stamped]);
     scrollToEnd();
   };
 
@@ -278,8 +449,13 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     try {
       const response = await jeenuService.chat({
         message: trimmed,
+        sessionId: activeSessionId ?? undefined,
         history: recentHistory
       });
+      if (response.sessionId) {
+        setActiveSessionId(response.sessionId);
+      }
+      void queryClient.invalidateQueries({ queryKey: ['jeenu-history', activeTenantId] });
       if (
         response.intent === 'DISCOVER_LEADS' ||
         response.intent === 'CAPTURE_LEAD' ||
@@ -339,20 +515,47 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
       );
 
       if (draft.items && draft.items.length > 0) {
+        const assistantDraftText = `Drafted invoice for ${formatPaiseToInr(draft.totalPaise)} from your voice note.`;
+        const draftWidget: JeenuUiWidget = {
+          type: 'INVOICE_DRAFT',
+          data: { draft }
+        };
         appendMessages({
           id: `a-${Date.now()}-${Math.random()}`,
           role: 'assistant',
-          text: `Drafted invoice for ${formatPaiseToInr(draft.totalPaise)} from your voice note.`,
-          uiWidget: {
-            type: 'INVOICE_DRAFT',
-            data: { draft }
-          }
+          text: assistantDraftText,
+          uiWidget: draftWidget
         });
+        void jeenuService
+          .recordHistory({
+            sessionId: activeSessionId ?? undefined,
+            messages: [
+              { role: 'user', text: transcript },
+              {
+                role: 'assistant',
+                text: assistantDraftText,
+                intent: 'DRAFT_INVOICE',
+                uiWidget: draftWidget
+              }
+            ]
+          })
+          .then((saved) => {
+            if (saved.sessionId) {
+              setActiveSessionId(saved.sessionId);
+            }
+            void queryClient.invalidateQueries({ queryKey: ['jeenu-history', activeTenantId] });
+          })
+          .catch(() => {});
       } else {
         const chatResponse = await jeenuService.chat({
           message: transcript,
+          sessionId: activeSessionId ?? undefined,
           history: recentHistory
         });
+        if (chatResponse.sessionId) {
+          setActiveSessionId(chatResponse.sessionId);
+        }
+        void queryClient.invalidateQueries({ queryKey: ['jeenu-history', activeTenantId] });
         if (
           chatResponse.intent === 'DISCOVER_LEADS' ||
           chatResponse.intent === 'CAPTURE_LEAD' ||
@@ -428,13 +631,6 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
 
   const firstName = profile?.fullName?.trim().split(' ')[0] || 'there';
   const businessName = activeTenant?.businessName?.trim() || 'your business';
-
-  useEffect(() => {
-    if (resetChatNonce > 0) {
-      setMessages([]);
-      setHeaderTab('ai');
-    }
-  }, [resetChatNonce]);
 
   useEffect(() => {
     if (homeTabNonce > 0) {
@@ -643,6 +839,9 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             overScrollMode="never"
+            scrollEventThrottle={100}
+            onScroll={handleChatScroll}
+            maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           >
           {messages.length === 0 ? (
             <ChatEmptyState
@@ -655,6 +854,34 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
             />
           ) : (
             <>
+              {hasMoreHistory ? (
+                <TouchableOpacity
+                  activeOpacity={0.75}
+                  disabled={loadingOlder}
+                  onPress={() => void loadOlderMessages()}
+                  style={[
+                    styles.loadOlderPill,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border
+                    }
+                  ]}
+                  accessibilityRole="button"
+                >
+                  {loadingOlder ? (
+                    <ActivityIndicator size="small" color={DESIGN_TOKENS.primary} />
+                  ) : (
+                    <Text
+                      style={[
+                        styles.loadOlderText,
+                        { fontSize: rf(12), color: colors.textSecondary }
+                      ]}
+                    >
+                      Load earlier messages
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              ) : null}
               {messages.map((msg) =>
                 msg.role === 'user' ? (
                   <View key={msg.id} style={styles.userBubbleRow}>
@@ -684,6 +911,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                     </View>
                   </View>
                 ) : msg.uiWidget?.type === 'ACTION_IDEAS' ||
+                  msg.uiWidget?.type === 'ACTION_PREVIEW' ||
                   msg.uiWidget?.type === 'META_AD_CAMPAIGN' ||
                   msg.uiWidget?.type === 'META_AD_PREVIEW' ||
                   msg.uiWidget?.type === 'SOCIAL_POST_PREVIEW' ? (
@@ -1061,6 +1289,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 16,
     gap: 14
+  },
+  loadOlderPill: {
+    alignSelf: 'center',
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    marginBottom: 4
+  },
+  loadOlderText: {
+    fontFamily: FONT_FAMILY.semibold
   },
   userBubbleRow: {
     alignItems: 'flex-end'

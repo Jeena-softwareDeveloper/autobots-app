@@ -46,6 +46,7 @@ import { buildSuggestedAppsForBusiness } from '../../utils/appSuggestions';
 
 type FilterChipKey =
   | 'SUGGESTIONS'
+  | 'CONNECTED'
   | 'ALL'
   | 'META_SOCIAL'
   | 'MESSAGING'
@@ -65,6 +66,7 @@ export interface AppsScreenProps {
 
 const FILTER_CHIPS: Array<{ key: FilterChipKey; label: string }> = [
   { key: 'SUGGESTIONS', label: 'Suggestions' },
+  { key: 'CONNECTED', label: 'Connected' },
   { key: 'ALL', label: 'All' },
   { key: 'META_SOCIAL', label: 'Meta & Social' },
   { key: 'MESSAGING', label: 'Messaging' },
@@ -75,6 +77,7 @@ const FILTER_CHIPS: Array<{ key: FilterChipKey; label: string }> = [
 function matchesFilterChip(category: IntegrationCategory, chip: FilterChipKey): boolean {
   switch (chip) {
     case 'SUGGESTIONS':
+    case 'CONNECTED':
     case 'ALL':
       return true;
     case 'META_SOCIAL':
@@ -216,9 +219,33 @@ export function AppsScreen({
       ),
     [catalogQuery.data]
   );
+  const businessApps = useMemo(() => {
+    const suggestedOnly = apps.filter(
+      (item) =>
+        item.connected ||
+        item.isSuggested ||
+        (focusAppKey ? item.appKey === focusAppKey : false)
+    );
+    if (suggestedOnly.length > 0) {
+      return suggestedOnly;
+    }
+    return apps.slice(0, 12);
+  }, [apps, focusAppKey]);
+
   const connectedCount = useMemo(
-    () => apps.filter((item) => item.connected).length,
-    [apps]
+    () => businessApps.filter((item) => item.connected).length,
+    [businessApps]
+  );
+
+  const visibleFilterChips = useMemo(
+    () =>
+      FILTER_CHIPS.filter((chip) => {
+        if (chip.key === 'SUGGESTIONS' || chip.key === 'CONNECTED' || chip.key === 'ALL') {
+          return true;
+        }
+        return businessApps.some((item) => matchesFilterChip(item.category, chip.key));
+      }),
+    [businessApps]
   );
 
   const openApiKeyModal = useCallback((item: IntegrationCatalogItem) => {
@@ -452,30 +479,63 @@ export function AppsScreen({
   };
 
   const suggestedApps = useMemo(
-    () => buildSuggestedAppsForBusiness(apps, activeTenant),
-    [activeTenant, apps]
+    () => buildSuggestedAppsForBusiness(businessApps, activeTenant),
+    [activeTenant, businessApps]
   );
 
   const filteredApps = useMemo(() => {
     const trimmedSearch = searchQuery.trim();
-    const baseList =
-      selectedChip === 'SUGGESTIONS' && !trimmedSearch
-        ? suggestedApps
-        : (selectedChip === 'SUGGESTIONS' ? apps : apps.filter((item) => matchesFilterChip(item.category, selectedChip)));
+    let baseList: IntegrationCatalogItem[];
 
-    const list = !trimmedSearch
-      ? baseList
-      : baseList.filter((item) => matchesAppSearch(item, trimmedSearch));
-
-    if (!focusAppKey) {
-      return list;
+    if (trimmedSearch) {
+      const searchPool =
+        selectedChip === 'CONNECTED'
+          ? businessApps.filter((item) => item.connected)
+          : selectedChip === 'ALL' || selectedChip === 'SUGGESTIONS'
+            ? apps
+            : apps.filter((item) => matchesFilterChip(item.category, selectedChip));
+      baseList = searchPool.filter((item) => matchesAppSearch(item, trimmedSearch));
+    } else if (selectedChip === 'CONNECTED') {
+      baseList = businessApps.filter((item) => item.connected);
+    } else if (selectedChip === 'SUGGESTIONS') {
+      const seen = new Set<string>();
+      const merged: IntegrationCatalogItem[] = [];
+      for (const item of businessApps) {
+        if (item.connected && !seen.has(item.appKey)) {
+          seen.add(item.appKey);
+          merged.push(item);
+        }
+      }
+      for (const item of suggestedApps) {
+        if (!seen.has(item.appKey)) {
+          seen.add(item.appKey);
+          merged.push(item);
+        }
+      }
+      baseList = merged;
+    } else if (selectedChip === 'ALL') {
+      baseList = businessApps;
+    } else {
+      baseList = businessApps.filter((item) => matchesFilterChip(item.category, selectedChip));
     }
-    return [...list].sort((a, b) => {
-      if (a.appKey === focusAppKey) return -1;
-      if (b.appKey === focusAppKey) return 1;
+
+    return [...baseList].sort((a, b) => {
+      if (focusAppKey) {
+        if (a.appKey === focusAppKey) return -1;
+        if (b.appKey === focusAppKey) return 1;
+      }
+      if (a.connected !== b.connected) {
+        return a.connected ? -1 : 1;
+      }
+      if (Boolean(a.isSuggested) !== Boolean(b.isSuggested)) {
+        return a.isSuggested ? -1 : 1;
+      }
+      if (a.isSuggested && b.isSuggested) {
+        return (a.suggestionRank ?? 999) - (b.suggestionRank ?? 999);
+      }
       return 0;
     });
-  }, [apps, focusAppKey, searchQuery, selectedChip, suggestedApps]);
+  }, [apps, businessApps, focusAppKey, searchQuery, selectedChip, suggestedApps]);
 
   const suggestionBusinessLabel = useMemo(() => {
     const category = activeTenant?.businessCategory?.trim();
@@ -493,7 +553,7 @@ export function AppsScreen({
   const subtleBorder = isDark ? '#27272A' : '#E2E8F0';
   const subtitleText = catalogQuery.isLoading
     ? 'Loading connected apps...'
-    : `${connectedCount} of ${apps.length} Apps Connected`;
+    : `${connectedCount} of ${businessApps.length} Apps Connected`;
 
   const modalFields =
     apiModalApp && apiModalApp.credentialFields.length > 0
@@ -561,7 +621,7 @@ export function AppsScreen({
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.chipsScrollContent}
         >
-          {FILTER_CHIPS.map((chip) => {
+          {visibleFilterChips.map((chip) => {
             const active = selectedChip === chip.key;
             return (
               <TouchableOpacity
@@ -594,7 +654,7 @@ export function AppsScreen({
                     }
                   ]}
                 >
-                  {chip.label}
+                  {chip.key === 'CONNECTED' ? `Connected (${connectedCount})` : chip.label}
                 </Text>
               </TouchableOpacity>
             );
@@ -650,7 +710,9 @@ export function AppsScreen({
                   { fontSize: rf(12), color: colors.textSecondary }
                 ]}
               >
-                Recommended basic apps for {suggestionBusinessLabel}
+                {connectedCount > 0
+                  ? `${connectedCount} connected first • Recommended for ${suggestionBusinessLabel}`
+                  : `Recommended apps for ${suggestionBusinessLabel}`}
               </Text>
             ) : undefined
           }
@@ -699,15 +761,40 @@ export function AppsScreen({
                     isDark={isDark}
                   />
 
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.appTitle,
-                      { fontSize: rf(15.5), color: colors.textPrimary }
-                    ]}
-                  >
-                    {item.displayName}
-                  </Text>
+                  <View style={styles.appTitleCol}>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.appTitle,
+                        { fontSize: rf(15.5), color: colors.textPrimary }
+                      ]}
+                    >
+                      {item.displayName}
+                    </Text>
+                    {item.connected ? (
+                      <View
+                        style={[
+                          styles.connectedBadge,
+                          {
+                            backgroundColor: isDark ? '#14532D' : '#DCFCE7'
+                          }
+                        ]}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.connectedBadgeText,
+                            {
+                              fontSize: rf(11),
+                              color: isDark ? '#86EFAC' : '#15803D'
+                            }
+                          ]}
+                        >
+                          {item.accountLabel ? `Connected • ${item.accountLabel}` : 'Connected'}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
 
                   {item.connected ? (
                     <Button
@@ -875,9 +962,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12
   },
+  appTitleCol: {
+    flex: 1,
+    gap: 3
+  },
   appTitle: {
-    fontFamily: FONT_FAMILY.bold,
-    flex: 1
+    fontFamily: FONT_FAMILY.bold
+  },
+  connectedBadge: {
+    alignSelf: 'flex-start',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2
+  },
+  connectedBadgeText: {
+    fontFamily: FONT_FAMILY.semibold
   },
   cardActionButton: {
     minWidth: 102,

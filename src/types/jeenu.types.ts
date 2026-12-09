@@ -14,6 +14,8 @@ export type JeenuIntent =
   | 'CAPTURE_LEAD'
   | 'CREATE_META_AD'
   | 'LIST_META_ADS'
+  | 'ACTION_EXECUTION'
+  | 'AUTOMATION_RULE'
   | 'CONNECT_APP'
   | 'ACTION_IDEAS'
   | 'ASK_QUESTIONS'
@@ -36,11 +38,31 @@ export interface MetaAdCampaignResult {
     dailyBudgetInr: number;
     city: string;
     targetAudience: string;
+    audienceSegments?: string[];
+    ageMin?: number;
+    ageMax?: number;
+    gender?: 'ALL' | 'MALE' | 'FEMALE';
+    callToActionType?: 'CALL_NOW' | 'WHATSAPP_MESSAGE' | 'LEARN_MORE' | 'SIGN_UP';
+    ctaPhoneNumber?: string | null;
+    startDate?: string;
+    endDate?: string | null;
+    mediaType?: 'NONE' | 'IMAGE' | 'VIDEO';
+    mediaLabel?: string | null;
     headline: string;
     primaryText: string;
     destinationUrl: string;
   };
   note: string | null;
+}
+
+export interface UploadedTenantFile {
+  fileId: string;
+  url: string;
+  mimeType: string;
+  fileName: string;
+  extension: string;
+  mediaType: 'IMAGE' | 'VIDEO' | 'DOCUMENT';
+  sizeBytes: number;
 }
 
 export interface JeenuChatHistoryMessage {
@@ -50,6 +72,7 @@ export interface JeenuChatHistoryMessage {
 
 export interface JeenuChatPayload {
   message: string;
+  sessionId?: string;
   history?: JeenuChatHistoryMessage[];
 }
 
@@ -120,6 +143,21 @@ export type JeenuUiWidget =
       };
     }
   | {
+      type: 'ACTION_PREVIEW';
+      data: {
+        pendingActionId?: string | null;
+        executed?: boolean;
+        appKey: string;
+        displayName: string;
+        logoUrl?: string | null;
+        actionKey: string;
+        actionName: string;
+        summaryTitle?: string;
+        inputs: Record<string, unknown>;
+        result?: Record<string, unknown> | null;
+      };
+    }
+  | {
       type: 'SOCIAL_POST_PREVIEW';
       data: {
         pendingActionId?: string | null;
@@ -183,9 +221,11 @@ export interface GuidedQuestionOption {
 export interface GuidedQuestionItem {
   id: string;
   label: string;
-  type: 'choice' | 'text' | 'number';
+  type: 'choice' | 'multi_choice' | 'text' | 'number' | 'date' | 'media';
   required?: boolean;
   placeholder?: string;
+  helperText?: string;
+  accept?: 'image' | 'video' | 'any';
   defaultValue?: string;
   allowCustom?: boolean;
   options?: GuidedQuestionOption[];
@@ -211,9 +251,48 @@ export interface JeenuApproveResult {
 }
 
 export interface JeenuChatResult {
+  sessionId?: string;
+  userMessageId?: string;
+  assistantMessageId?: string;
   replyText: string;
   intent: JeenuIntent;
   uiWidget: JeenuUiWidget | null;
+}
+
+export interface JeenuChatSessionSummary {
+  id: string;
+  title: string;
+  messageCount: number;
+  lastMessagePreview: string;
+  updatedAt: string;
+  createdAt: string;
+}
+
+export interface JeenuPersistedMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  intent?: string | null;
+  uiWidget: JeenuUiWidget | null;
+  createdAt: string;
+}
+
+export interface JeenuChatHistoryResult {
+  sessionId: string | null;
+  sessions: JeenuChatSessionSummary[];
+  messages: JeenuPersistedMessage[];
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
+export interface JeenuRecordHistoryPayload {
+  sessionId?: string;
+  messages: Array<{
+    role: 'user' | 'assistant';
+    text: string;
+    intent?: string;
+    uiWidget?: JeenuUiWidget | null;
+  }>;
 }
 
 export interface JeenuQuickAction {

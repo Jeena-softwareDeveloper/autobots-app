@@ -2,9 +2,11 @@ import type { ApiSuccessResponse } from '../types/api.types';
 import type {
   JeenuApprovePayload,
   JeenuApproveResult,
+  JeenuChatHistoryResult,
   JeenuChatPayload,
   JeenuChatResult,
-  JeenuQuickActionsResult
+  JeenuQuickActionsResult,
+  JeenuRecordHistoryPayload
 } from '../types/jeenu.types';
 import { apiClient } from './apiClient';
 
@@ -12,6 +14,51 @@ export const jeenuService = {
   async getQuickActions(): Promise<JeenuQuickActionsResult> {
     const response = await apiClient.get<ApiSuccessResponse<JeenuQuickActionsResult>>(
       '/jeenu/quick-actions'
+    );
+    return response.data.data;
+  },
+
+  async getHistory(options?: {
+    sessionId?: string;
+    beforeId?: string;
+    limit?: number;
+    sessionsLimit?: number;
+  }): Promise<JeenuChatHistoryResult> {
+    const params: Record<string, string | number> = {};
+    if (options?.sessionId) {
+      params['sessionId'] = options.sessionId;
+    }
+    if (options?.beforeId) {
+      params['beforeId'] = options.beforeId;
+    }
+    if (options?.limit) {
+      params['limit'] = options.limit;
+    }
+    if (options?.sessionsLimit) {
+      params['sessionsLimit'] = options.sessionsLimit;
+    }
+
+    const response = await apiClient.get<ApiSuccessResponse<JeenuChatHistoryResult>>(
+      '/jeenu/history',
+      {
+        params: Object.keys(params).length > 0 ? params : undefined
+      }
+    );
+    return response.data.data;
+  },
+
+  async recordHistory(
+    payload: JeenuRecordHistoryPayload
+  ): Promise<{ sessionId: string; messageIds: string[] }> {
+    const response = await apiClient.post<
+      ApiSuccessResponse<{ sessionId: string; messageIds: string[] }>
+    >('/jeenu/history/record', payload);
+    return response.data.data;
+  },
+
+  async deleteSession(sessionId: string): Promise<{ deleted: boolean }> {
+    const response = await apiClient.delete<ApiSuccessResponse<{ deleted: boolean }>>(
+      `/jeenu/sessions/${sessionId}`
     );
     return response.data.data;
   },

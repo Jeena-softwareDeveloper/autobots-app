@@ -47,6 +47,7 @@ import type { DashboardSummary } from '../../types/tenant.types';
 import { formatPaiseToInr } from '../../utils/currency';
 import { formatIsoDateInput, formatShortDate } from '../../utils/date';
 import { normalizeIndianPhone } from '../../utils/phone';
+import { ActionPreviewCard } from './ActionPreviewCard';
 import { TaskMenuCard, type TaskMenuItem } from './FormattedBotMessage';
 import { GuidedQuestionsCard } from './GuidedQuestionsCard';
 
@@ -90,6 +91,19 @@ export type SkillCardData =
       skill: 'metaAdCampaign';
       result: MetaAdCampaignResult;
       pendingActionId?: string | null;
+    }
+  | {
+      skill: 'actionPreview';
+      pendingActionId?: string | null;
+      executed?: boolean;
+      appKey: string;
+      displayName: string;
+      logoUrl?: string | null;
+      actionKey: string;
+      actionName: string;
+      summaryTitle?: string;
+      inputs: Record<string, unknown>;
+      result?: Record<string, unknown> | null;
     }
   | {
       skill: 'socialPostPreview';
@@ -703,6 +717,25 @@ export function SkillActionCard({
     );
   }
 
+  if (data.skill === 'actionPreview') {
+    return (
+      <ActionPreviewCard
+        pendingActionId={data.pendingActionId}
+        initiallyExecuted={Boolean(data.executed)}
+        appKey={data.appKey}
+        displayName={data.displayName}
+        logoUrl={data.logoUrl}
+        actionKey={data.actionKey}
+        actionName={data.actionName}
+        summaryTitle={data.summaryTitle}
+        inputs={data.inputs}
+        initialResult={data.result}
+        onEditPrompt={onRunPrompt}
+        onMutationComplete={onMutationComplete}
+      />
+    );
+  }
+
   if (data.skill === 'socialPostPreview') {
     const caption =
       typeof data.payload['message'] === 'string'
@@ -959,6 +992,51 @@ export function SkillActionCard({
           >
             {result.draft.city} • ₹{result.draft.dailyBudgetInr}/day • {result.draft.targetAudience}
           </Text>
+
+          {(result.draft.startDate || result.draft.mediaType || result.draft.callToActionType) ? (
+            <View className="mt-1 flex-row flex-wrap items-center gap-1.5">
+              {result.draft.callToActionType ? (
+                <View
+                  style={{ backgroundColor: softBlueBg }}
+                  className="rounded-md px-2 py-0.5"
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: isDark ? '#93C5FD' : '#1D4ED8' }}>
+                    CTA:{' '}
+                    {result.draft.callToActionType === 'CALL_NOW'
+                      ? `Call Now${result.draft.ctaPhoneNumber ? ` (${result.draft.ctaPhoneNumber})` : ''}`
+                      : result.draft.callToActionType === 'WHATSAPP_MESSAGE'
+                        ? 'WhatsApp Chat'
+                        : result.draft.callToActionType === 'SIGN_UP'
+                          ? 'Lead Form'
+                          : 'Learn More'}
+                  </Text>
+                </View>
+              ) : null}
+
+              {result.draft.startDate ? (
+                <View
+                  style={{ backgroundColor: isDark ? '#18181B' : '#F1F5F9' }}
+                  className="rounded-md px-2 py-0.5"
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '600', color: colors.textSecondary }}>
+                    Starts: {result.draft.startDate}
+                    {result.draft.endDate ? ` · ${result.draft.endDate}` : ''}
+                  </Text>
+                </View>
+              ) : null}
+
+              {result.draft.mediaType && result.draft.mediaType !== 'NONE' ? (
+                <View
+                  style={{ backgroundColor: softGreenBg }}
+                  className="rounded-md px-2 py-0.5"
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: softGreenText }}>
+                    {result.draft.mediaType}: {result.draft.mediaLabel ?? 'Attached'}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
         </View>
 
         {result.note ? (

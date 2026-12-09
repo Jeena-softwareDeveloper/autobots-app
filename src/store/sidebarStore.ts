@@ -5,11 +5,14 @@ interface SidebarState {
   queuedPrompt: { text: string; nonce: number } | null;
   resetChatNonce: number;
   homeTabNonce: number;
+  selectedSessionId: string | null;
+  selectSessionNonce: number;
   openSidebar: () => void;
   closeSidebar: () => void;
   triggerPrompt: (text: string) => void;
   clearPrompt: () => void;
   triggerNewChat: () => void;
+  selectSession: (sessionId: string) => void;
   triggerHome: () => void;
 }
 
@@ -18,6 +21,8 @@ export const useSidebarStore = create<SidebarState>((set) => ({
   queuedPrompt: null,
   resetChatNonce: 0,
   homeTabNonce: 0,
+  selectedSessionId: null,
+  selectSessionNonce: 0,
   openSidebar: () => set({ isOpen: true }),
   closeSidebar: () => set({ isOpen: false }),
   triggerPrompt: (text: string) =>
@@ -30,7 +35,15 @@ export const useSidebarStore = create<SidebarState>((set) => ({
     set((state) => ({
       isOpen: false,
       queuedPrompt: null,
+      selectedSessionId: null,
       resetChatNonce: state.resetChatNonce + 1
+    })),
+  selectSession: (sessionId: string) =>
+    set((state) => ({
+      isOpen: false,
+      queuedPrompt: null,
+      selectedSessionId: sessionId,
+      selectSessionNonce: state.selectSessionNonce + 1
     })),
   triggerHome: () =>
     set((state) => ({

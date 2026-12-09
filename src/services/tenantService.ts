@@ -1,4 +1,5 @@
 import type { ApiSuccessResponse } from '../types/api.types';
+import type { UploadedTenantFile } from '../types/jeenu.types';
 import type {
   BotConfig,
   CreateTenantPayload,
@@ -171,6 +172,19 @@ export const tenantService = {
       payload
     );
     return response.data.data;
+  },
+
+  async uploadTenantFile(
+    fileUri: string,
+    mimeType: string
+  ): Promise<UploadedTenantFile> {
+    return uploadFileMultipart<UploadedTenantFile>({
+      path: '/tenants/files/upload',
+      fileUri,
+      fieldName: 'file',
+      mimeType: mimeType || 'application/octet-stream',
+      timeoutMs: 60000
+    });
   },
 
   async updateMetaCampaignStatus(
