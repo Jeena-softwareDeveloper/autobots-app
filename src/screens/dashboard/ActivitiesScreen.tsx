@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiveBotFlowCard } from '../../components/dashboard/LiveBotFlowCard';
+import { IntegrationHealthBanner } from '../../components/diagnostics/IntegrationHealthBanner';
 import { LiveMovementsFeed } from '../../components/dashboard/LiveMovementsFeed';
 import { TodaysPipelineGrid } from '../../components/dashboard/TodaysPipelineGrid';
 import { AppHeader } from '../../components/layout/AppHeader';
@@ -171,6 +172,15 @@ export function ActivitiesScreen({ navigation }: Props): React.JSX.Element {
         overScrollMode="never"
         showsVerticalScrollIndicator={false}
       >
+        <IntegrationHealthBanner
+          tenantId={activeTenantId}
+          onReconnect={(appKey) =>
+            navigation.navigate(
+              'Apps',
+              appKey ? { focusAppKey: appKey, initialSearch: appKey } : undefined
+            )
+          }
+        />
         {activitiesQuery.isLoading && !data ? (
           <View
             style={[

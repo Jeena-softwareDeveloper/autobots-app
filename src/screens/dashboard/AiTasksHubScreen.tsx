@@ -22,6 +22,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppBrandLogo } from '../../components/apps/AppBrandLogo';
+import { IntegrationHealthBanner } from '../../components/diagnostics/IntegrationHealthBanner';
 import { AppHeader } from '../../components/layout/AppHeader';
 import { ScreenWrapper } from '../../components/layout/ScreenWrapper';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -472,6 +473,18 @@ export function AiTasksHubScreen({ navigation }: Props): React.JSX.Element {
         }
       />
 
+      <View style={styles.healthWrap}>
+        <IntegrationHealthBanner
+          tenantId={activeTenantId}
+          onReconnect={(appKey) =>
+            navigation.navigate(
+              'Apps',
+              appKey ? { focusAppKey: appKey, initialSearch: appKey } : undefined
+            )
+          }
+        />
+      </View>
+
       <View
         style={[
           styles.tabsBar,
@@ -546,6 +559,10 @@ export function AiTasksHubScreen({ navigation }: Props): React.JSX.Element {
 
 const styles = StyleSheet.create({
   flexOne: { flex: 1 },
+  healthWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 10
+  },
   tabsBar: {
     flexDirection: 'row',
     alignItems: 'center',
