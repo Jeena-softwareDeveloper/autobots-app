@@ -249,6 +249,10 @@ export type GenerativeUiBlock =
         tone?: 'default' | 'success' | 'warning';
         actionLabel?: string;
         actionPrompt?: string;
+        liveAction?: {
+          actionKey: string;
+          inputs?: Record<string, unknown>;
+        };
       }>;
     }
   | {
@@ -273,6 +277,8 @@ export interface GenerativeUiWidgetData {
   subtitle?: string;
   blocks: GenerativeUiBlock[];
 }
+
+export type GenerativeUiRow = Extract<GenerativeUiBlock, { kind: 'rows' }>['items'][number];
 
 export interface GuidedQuestionOption {
   label: string;

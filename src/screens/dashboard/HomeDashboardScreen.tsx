@@ -206,6 +206,9 @@ function mapUiWidgetToSkillCard(uiWidget?: JeenuUiWidget | null): SkillCardData 
         footerHint: uiWidget.data.footerHint
       };
     case 'GUIDED_QUESTIONS':
+      if (!uiWidget.data) {
+        return null;
+      }
       return {
         skill: 'guidedQuestions',
         workflowKey: uiWidget.data.workflowKey,
@@ -215,6 +218,9 @@ function mapUiWidgetToSkillCard(uiWidget?: JeenuUiWidget | null): SkillCardData 
         questions: uiWidget.data.questions
       };
     case 'GENERATIVE_UI':
+      if (!uiWidget.data) {
+        return null;
+      }
       return {
         skill: 'generativeUi',
         data: uiWidget.data
@@ -759,7 +765,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
           if (
             nextMsg.role === 'assistant' &&
             nextMsg.uiWidget?.type === 'GUIDED_QUESTIONS' &&
-            nextMsg.uiWidget.data.workflowKey === wfKey
+            nextMsg.uiWidget.data?.workflowKey === wfKey
           ) {
             // Superseded by a newer guided form for the same workflow
             isAnswered = true;
@@ -773,10 +779,10 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
             id: msg.id,
             messageId: msg.id,
             kind: 'GUIDED_QUESTIONS',
-            title: msg.uiWidget.data.title || 'Details Needed',
+            title: msg.uiWidget.data?.title || 'Details Needed',
             subtitle:
-              msg.uiWidget.data.subtitle ||
-              `${msg.uiWidget.data.questions.length} quick questions waiting`,
+              msg.uiWidget.data?.subtitle ||
+              `${(msg.uiWidget.data?.questions ?? []).length} quick questions waiting`,
             statusLabel: 'Input Needed'
           });
         }
@@ -935,7 +941,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
 
   return (
     <SafeAreaView
-      edges={['left', 'right']}
+      edges={['top', 'left', 'right']}
       style={[styles.container, { backgroundColor: colors.canvas }]}
     >
       <ChatHeader
@@ -1589,8 +1595,9 @@ const styles = StyleSheet.create({
   },
   messagesScrollContent: {
     paddingHorizontal: 16,
-    paddingVertical: 16,
-    gap: 14
+    paddingTop: 12,
+    paddingBottom: 16,
+    gap: 12
   },
   loadOlderPill: {
     alignSelf: 'center',

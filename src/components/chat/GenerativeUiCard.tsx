@@ -1,4 +1,10 @@
-import { AlertTriangle, CheckCircle2, Info, Sparkles } from 'lucide-react-native';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  CheckCircle2,
+  Info,
+  Sparkles
+} from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { lightTap } from '../../native/haptics';
@@ -6,17 +12,22 @@ import { useResponsiveScale } from '../../theme/responsive';
 import { CARD_ELEVATION, DESIGN_TOKENS } from '../../theme/tokens';
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
-import type { GenerativeUiWidgetData } from '../../types/jeenu.types';
+import type { GenerativeUiRow, GenerativeUiWidgetData } from '../../types/jeenu.types';
 
 export interface GenerativeUiCardProps {
   data: GenerativeUiWidgetData;
   onRunPrompt?: (prompt: string) => void;
+  onRowAction?: (row: GenerativeUiRow) => void;
 }
+
+// Approvals / consequential actions get the solid primary treatment; fetch & retry stay outlined.
+const PRIMARY_ROW_ACTION = /review|approve|confirm|accept|resolve|pay|publish|launch|send|submit/i;
 
 export function GenerativeUiCard({
   data,
-  onRunPrompt
-}: GenerativeUiCardProps): React.JSX.Element {
+  onRunPrompt,
+  onRowAction
+}: GenerativeUiCardProps): React.JSX.Element | null {
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
 
@@ -60,19 +71,19 @@ export function GenerativeUiCard({
     bell: Sparkles
   };
 
-  const renderRowIcon = (
-    row: { icon?: string; tone?: 'default' | 'success' | 'warning' },
-    tColor: ReturnType<typeof resolveToneColors>
-  ) => {
-    const Icon = ROW_ICONS[row.icon ?? (row.tone === 'success' ? 'alert' : 'sparkles')];
-    const toneColor =
-      row.tone === 'success'
-        ? tColor.text
-        : row.tone === 'warning'
-          ? tColor.text
-          : colors.textPrimary;
-    return <Icon size={15} strokeWidth={2.2} color={toneColor} />;
+  const renderRowIcon = (row: { icon?: string; tone?: 'default' | 'success' | 'warning' }) => {
+    const Icon =
+      ROW_ICONS[row.icon ?? (row.tone === 'success' ? 'alert' : 'sparkles')] ?? Sparkles;
+    const tColor = resolveToneColors(row.tone);
+    const iconColor = row.tone && row.tone !== 'default' ? tColor.text : colors.textPrimary;
+    return <Icon size={16} strokeWidth={2.1} color={iconColor} />;
   };
+
+  const hairlineColor = isDark ? '#27272A' : '#E2E8F0';
+
+  if (!data) {
+    return null;
+  }
 
   return (
     <View
@@ -96,6 +107,7 @@ export function GenerativeUiCard({
         </View>
         <View style={styles.flexOne}>
           <Text
+            numberOfLines={1}
             style={[
               styles.titleText,
               { fontSize: rf(15), color: colors.textPrimary }
@@ -105,6 +117,7 @@ export function GenerativeUiCard({
           </Text>
           {data.subtitle ? (
             <Text
+              numberOfLines={2}
               style={[
                 styles.subText,
                 { fontSize: rf(12.2), color: colors.textSecondary }
@@ -118,10 +131,12 @@ export function GenerativeUiCard({
 
       {data.blocks.map((block, bIdx) => {
         if (block.kind === 'metrics') {
-          const isCompact =
+          // Short status items without deltas read far better as one dense pulse line.
+          const isPulseLine =
+            block.items.length >= 2 &&
             block.items.length <= 4 &&
             !block.items.some((it) => it.delta);
-          if (isCompact) {
+          if (isPulseLine) {
             return (
               <View key={`blk-${bIdx}`} style={styles.metricsPulse}>
                 {block.items.map((metric, mIdx) => {
@@ -129,24 +144,61 @@ export function GenerativeUiCard({
                   const isSuccess = metric.tone === 'success';
                   return (
                     <View key={`m-${mIdx}`} style={styles.metricPulseItem}>
-                      {mIdx > 0 && <Text style={styles.metricPulseSep}>•</Text>}
                       {isSuccess ? (
-                        <View style={[styles.metricPulsePill, { backgroundColor: tColor.bg }]}>
-                          <Text style={[styles.metricPulsePillText, { color: tColor.text }]}>
+                        <View
+                          style={[
+                            styles.metricPulsePill,
+                            { backgroundColor: tColor.bg }
+                          ]}
+                        >
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.metricPulsePillText,
+                              { color: tColor.text }
+                            ]}
+                          >
                             {metric.label}
                           </Text>
                         </View>
-                      ) : null}
-                      <Text
-                        style={[styles.metricPulseValue, { color: isSuccess ? tColor.text : colors.textPrimary }]}
-                      >
-                        {metric.value}
-                      </Text>
-                      {!isSuccess && (
-                        <Text style={[styles.metricPulseLabel, { color: colors.textMuted }]}>
-                          {metric.label}
-                        </Text>
+                      ) : (
+                        <>
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.metricPulseValue,
+                              {
+                                fontSize: rf(12.6),
+                                color:
+                                  metric.tone === 'warning'
+                                    ? tColor.text
+                                    : colors.textPrimary
+                              }
+                            ]}
+                          >
+                            {metric.value}
+                          </Text>
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.metricPulseLabel,
+                              { fontSize: rf(12), color: colors.textMuted }
+                            ]}
+                          >
+                            {metric.label}
+                          </Text>
+                        </>
                       )}
+                      {mIdx < block.items.length - 1 ? (
+                        <Text
+                          style={[
+                            styles.metricPulseSep,
+                            { color: colors.textMuted }
+                          ]}
+                        >
+                          •
+                        </Text>
+                      ) : null}
                     </View>
                   );
                 })}
@@ -277,84 +329,129 @@ export function GenerativeUiCard({
 
         if (block.kind === 'rows') {
           return (
-            <View key={`blk-${bIdx}`} style={styles.rowsWrap}>
-              {block.items.map((row) => {
-                const tColor = resolveToneColors(row.tone);
+            <View
+              key={`blk-${bIdx}`}
+              style={[
+                styles.rowsGroup,
+                {
+                  backgroundColor: isDark ? colors.elevated : '#F8FAFC',
+                  borderColor: colors.border
+                }
+              ]}
+            >
+              {block.items.map((row, rIdx) => {
+                const hasAction = Boolean(
+                  row.actionLabel &&
+                    (onRowAction || (row.actionPrompt && onRunPrompt))
+                );
+                const isPrimaryAction = PRIMARY_ROW_ACTION.test(row.actionLabel ?? '');
                 return (
                   <View
                     key={row.id}
                     style={[
-                      styles.rowCard,
-                      {
-                        backgroundColor: isDark ? colors.elevated : '#F8FAFC',
-                        borderColor: colors.border
+                      styles.rowItem,
+                      rIdx > 0 && {
+                        borderTopWidth: 1,
+                        borderTopColor: hairlineColor
                       }
                     ]}
                   >
-                    <View style={styles.rowTop}>
-                      <View style={styles.flexOne}>
+                    <View
+                      style={[
+                        styles.rowIconBadge,
+                        {
+                          backgroundColor: isDark ? '#27272A' : '#E8EDF5',
+                          borderColor: colors.border
+                        }
+                      ]}
+                    >
+                      {renderRowIcon(row)}
+                    </View>
+
+                    <View style={styles.rowCenter}>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.rowTitle,
+                          { fontSize: rf(14), color: colors.textPrimary }
+                        ]}
+                      >
+                        {row.title}
+                      </Text>
+                      {row.subtitle ? (
                         <Text
-                          numberOfLines={2}
+                          numberOfLines={1}
                           style={[
-                            styles.rowTitle,
-                            { fontSize: rf(13.2), color: colors.textPrimary }
+                            styles.rowSub,
+                            { fontSize: rf(12), color: colors.textSecondary }
                           ]}
                         >
-                          {row.title}
+                          {row.subtitle}
                         </Text>
-                        {row.subtitle ? (
-                          <Text
-                            numberOfLines={2}
-                            style={[
-                              styles.rowSub,
-                              { fontSize: rf(11.8), color: colors.textSecondary }
-                            ]}
-                          >
-                            {row.subtitle}
-                          </Text>
-                        ) : null}
-                      </View>
-                      {row.badge ? (
-                        <View
-                          style={[
-                            styles.rowBadge,
-                            { backgroundColor: tColor.bg }
-                          ]}
-                        >
-                          <Text style={[styles.rowBadgeText, { color: tColor.text }]}>
-                            {row.badge}
-                          </Text>
-                        </View>
                       ) : null}
                     </View>
-                    {row.actionLabel && row.actionPrompt && onRunPrompt ? (
-                      <TouchableOpacity
-                        activeOpacity={0.82}
-                        onPress={() => {
-                          lightTap();
-                          onRunPrompt(row.actionPrompt!);
-                        }}
-                        style={[
-                          styles.rowActionBtn,
-                          {
-                            backgroundColor: isDark ? '#172554' : '#EFF6FF',
-                            borderColor: isDark ? '#1E3A8A' : '#BFDBFE'
-                          }
-                        ]}
-                        accessibilityRole="button"
-                      >
-                        <Text
-                          style={[
-                            styles.rowActionText,
-                            {
-                              fontSize: rf(11.8),
-                              color: isDark ? '#93C5FD' : DESIGN_TOKENS.primary
-                            }
-                          ]}
-                        >
-                          {row.actionLabel}
-                        </Text>
-                      </TouchableOpacity>
+
+                    {row.badge || hasAction ? (
+                      <View style={styles.rowRight}>
+                        {row.badge ? (
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.rowCaption,
+                              { fontSize: rf(11), color: colors.textMuted }
+                            ]}
+                          >
+                            {row.badge}
+                          </Text>
+                        ) : null}
+                        {hasAction ? (
+                          <TouchableOpacity
+                            activeOpacity={0.82}
+                            onPress={() => {
+                              lightTap();
+                              if (onRowAction) {
+                                onRowAction(row);
+                                return;
+                              }
+                              if (row.actionPrompt) {
+                                onRunPrompt?.(row.actionPrompt);
+                              }
+                            }}
+                            style={[
+                              styles.rowActionPill,
+                              isPrimaryAction
+                                ? {
+                                    backgroundColor: DESIGN_TOKENS.primary,
+                                    borderColor: DESIGN_TOKENS.primary
+                                  }
+                                : {
+                                    backgroundColor: isDark
+                                      ? colors.surface
+                                      : '#FFFFFF',
+                                    borderColor: colors.border
+                                  }
+                            ]}
+                            accessibilityRole="button"
+                          >
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.rowActionText,
+                                {
+                                  fontSize: rf(11.6),
+                                  color: isPrimaryAction
+                                    ? '#FFFFFF'
+                                    : isDark
+                                      ? '#93C5FD'
+                                      : DESIGN_TOKENS.primary
+                                }
+                              ]}
+                            >
+                              {row.actionLabel}
+                            </Text>
+                          </TouchableOpacity>
+                        ) : null}
+                      </View>
                     ) : null}
                   </View>
                 );
@@ -365,33 +462,69 @@ export function GenerativeUiCard({
 
         if (block.kind === 'callout') {
           const tColor = resolveToneColors(block.tone ?? 'info');
+          const hasAction = Boolean(
+            block.actionLabel && block.actionPrompt && onRunPrompt
+          );
+          const CalloutIcon =
+            block.tone === 'success'
+              ? CheckCircle2
+              : block.tone === 'warning'
+                ? AlertTriangle
+                : Info;
           return (
             <View
               key={`blk-${bIdx}`}
               style={[
-                styles.calloutBox,
+                styles.calloutBanner,
                 {
                   backgroundColor: tColor.bg,
                   borderColor: tColor.border
                 }
               ]}
             >
-              <Info size={15} strokeWidth={2.1} color={tColor.text} />
+              <CalloutIcon size={15} strokeWidth={2.1} color={tColor.text} />
               <Text
+                numberOfLines={2}
                 style={[
                   styles.calloutText,
-                  { fontSize: rf(12.5), color: tColor.text }
+                  { fontSize: rf(12.2), color: tColor.text }
                 ]}
               >
                 {block.text}
               </Text>
+              {hasAction ? (
+                <TouchableOpacity
+                  activeOpacity={0.82}
+                  onPress={() => {
+                    lightTap();
+                    onRunPrompt?.(block.actionPrompt!);
+                  }}
+                  style={[
+                    styles.calloutActionPill,
+                    { backgroundColor: tColor.text }
+                  ]}
+                  accessibilityRole="button"
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.calloutActionText,
+                      { fontSize: rf(11.6), color: tColor.bg }
+                    ]}
+                  >
+                    {block.actionLabel}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           );
         }
 
+        const buttons = block.buttons ?? [];
+        const isTwoUp = buttons.length === 2;
         return (
-          <View key={`blk-${bIdx}`} style={styles.actionsWrap}>
-            {block.buttons.map((btn, btnIdx) => (
+          <View key={`blk-${bIdx}`} style={styles.actionsRow}>
+            {buttons.map((btn, btnIdx) => (
               <TouchableOpacity
                 key={`act-${btnIdx}`}
                 activeOpacity={0.84}
@@ -400,29 +533,34 @@ export function GenerativeUiCard({
                   onRunPrompt?.(btn.prompt);
                 }}
                 style={[
-                  styles.actionChip,
+                  styles.actionBtn,
+                  isTwoUp ? styles.actionBtnHalf : styles.actionBtnAuto,
                   btn.primary
                     ? {
                         backgroundColor: DESIGN_TOKENS.primary,
                         borderColor: DESIGN_TOKENS.primary
                       }
                     : {
-                        backgroundColor: isDark ? '#172554' : '#EFF6FF',
-                        borderColor: isDark ? '#1E3A8A' : '#BFDBFE'
+                        backgroundColor: isDark ? colors.elevated : '#F1F5F9',
+                        borderColor: colors.border
                       }
                 ]}
                 accessibilityRole="button"
               >
+                {!btn.primary ? (
+                  <ArrowUpRight
+                    size={13}
+                    strokeWidth={2.2}
+                    color={isDark ? '#93C5FD' : colors.textPrimary}
+                  />
+                ) : null}
                 <Text
+                  numberOfLines={1}
                   style={[
-                    styles.actionChipText,
+                    styles.actionBtnText,
                     {
                       fontSize: rf(12.4),
-                      color: btn.primary
-                        ? '#FFFFFF'
-                        : isDark
-                          ? '#93C5FD'
-                          : DESIGN_TOKENS.primary
+                      color: btn.primary ? '#FFFFFF' : colors.textPrimary
                     }
                   ]}
                 >
@@ -442,10 +580,10 @@ const styles = StyleSheet.create({
     flex: 1
   },
   card: {
-    borderRadius: 18,
+    borderRadius: 16,
     borderWidth: 1,
-    padding: 14,
-    gap: 12
+    padding: 13,
+    gap: 10
   },
   headerRow: {
     flexDirection: 'row',
@@ -453,8 +591,8 @@ const styles = StyleSheet.create({
     gap: 10
   },
   headerIcon: {
-    width: 34,
-    height: 34,
+    width: 32,
+    height: 32,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center'
@@ -466,6 +604,43 @@ const styles = StyleSheet.create({
   subText: {
     marginTop: 1,
     fontFamily: FONT_FAMILY.regular
+  },
+  metricsPulse: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'nowrap'
+  },
+  metricPulseItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    gap: 4
+  },
+  metricPulsePill: {
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2
+  },
+  metricPulsePillText: {
+    fontFamily: FONT_FAMILY.bold,
+    fontWeight: '700',
+    fontSize: 11.4
+  },
+  metricPulseValue: {
+    fontFamily: FONT_FAMILY.bold,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums']
+  },
+  metricPulseLabel: {
+    fontFamily: FONT_FAMILY.medium,
+    flexShrink: 1
+  },
+  metricPulseSep: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
+    marginLeft: 4,
+    marginRight: 1,
+    opacity: 0.6
   },
   metricsGrid: {
     flexDirection: 'row',
@@ -522,72 +697,104 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: 999
   },
-  rowsWrap: {
-    gap: 8
-  },
-  rowCard: {
-    borderRadius: 12,
+  rowsGroup: {
+    borderRadius: 14,
     borderWidth: 1,
-    padding: 10,
-    gap: 7
+    overflow: 'hidden'
   },
-  rowTop: {
+  rowItem: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 8
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 12
+  },
+  rowIconBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  rowCenter: {
+    flex: 1,
+    paddingHorizontal: 10,
+    gap: 2
   },
   rowTitle: {
-    fontFamily: FONT_FAMILY.semibold
+    fontFamily: FONT_FAMILY.bold,
+    fontWeight: '700'
   },
   rowSub: {
-    marginTop: 1,
     fontFamily: FONT_FAMILY.regular
   },
-  rowBadge: {
+  rowRight: {
+    alignItems: 'flex-end',
+    gap: 4,
+    flexShrink: 0
+  },
+  rowCaption: {
+    fontFamily: FONT_FAMILY.medium
+  },
+  rowActionPill: {
     borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2
-  },
-  rowBadgeText: {
-    fontFamily: FONT_FAMILY.bold,
-    fontSize: 10.8
-  },
-  rowActionBtn: {
-    alignSelf: 'flex-start',
-    borderRadius: 8,
     borderWidth: 1,
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     paddingVertical: 5
   },
   rowActionText: {
-    fontFamily: FONT_FAMILY.semibold
+    fontFamily: FONT_FAMILY.bold,
+    fontWeight: '700'
   },
-  calloutBox: {
+  calloutBanner: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 8,
     borderRadius: 12,
     borderWidth: 1,
-    padding: 11
+    paddingVertical: 10,
+    paddingHorizontal: 12
   },
   calloutText: {
     flex: 1,
     fontFamily: FONT_FAMILY.medium,
-    lineHeight: 18
+    lineHeight: 17
   },
-  actionsWrap: {
+  calloutActionPill: {
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    flexShrink: 0
+  },
+  calloutActionText: {
+    fontFamily: FONT_FAMILY.bold,
+    fontWeight: '700'
+  },
+  actionsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8
+    gap: 10
   },
-  actionChip: {
-    borderRadius: 999,
+  actionBtn: {
+    height: 42,
+    borderRadius: 12,
     borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12
   },
-  actionChipText: {
-    fontFamily: FONT_FAMILY.bold
+  actionBtnHalf: {
+    flexGrow: 1,
+    flexBasis: 0
+  },
+  actionBtnAuto: {
+    flexGrow: 1,
+    flexBasis: '45%'
+  },
+  actionBtnText: {
+    fontFamily: FONT_FAMILY.bold,
+    fontWeight: '700'
   }
 });

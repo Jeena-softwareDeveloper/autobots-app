@@ -1,3 +1,5 @@
+import type { GenerativeUiBlock } from './jeenu.types';
+
 export type IntegrationCategory =
   | 'MARKETING'
   | 'COMMUNICATION'
@@ -61,6 +63,13 @@ export interface ConnectIntegrationPayload {
   metadata?: Record<string, unknown>;
 }
 
+export interface AppLiveLiveActionResult {
+  executed: boolean;
+  actionKey: string;
+  result: Record<string, unknown>;
+  dashboard: AppLiveDashboardPayload;
+}
+
 export interface AppLiveDashboardPayload {
   appKey: string;
   displayName: string;
@@ -105,4 +114,10 @@ export interface AppLiveDashboardPayload {
     label: string;
     prompt: string;
   }>;
+  generativeUi: {
+    surfaceId: string;
+    title: string;
+    subtitle?: string;
+    blocks: GenerativeUiBlock[];
+  };
 }

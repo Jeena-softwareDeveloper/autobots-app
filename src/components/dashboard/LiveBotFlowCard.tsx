@@ -89,6 +89,8 @@ function getRowRuntimeState(row: LiveBotFlowItem, isDark: boolean): {
   unifiedStatus: 'active' | 'attention' | 'disconnected';
   wireColor: string;
   statusColor: string;
+  statusBg: string;
+  statusBorder: string;
   statusText: string;
 } {
   if (!row.connected) {
@@ -101,7 +103,9 @@ function getRowRuntimeState(row: LiveBotFlowItem, isDark: boolean): {
       unifiedStatus: 'disconnected',
       wireColor: palette.dotColor,
       statusColor: palette.color,
-      statusText: palette.label
+      statusBg: palette.bg,
+      statusBorder: palette.border,
+      statusText: 'Offline'
     };
   }
   if (!row.enabled) {
@@ -114,7 +118,9 @@ function getRowRuntimeState(row: LiveBotFlowItem, isDark: boolean): {
       unifiedStatus: 'attention',
       wireColor: palette.dotColor,
       statusColor: palette.color,
-      statusText: palette.label
+      statusBg: palette.bg,
+      statusBorder: palette.border,
+      statusText: 'Action Needed'
     };
   }
   const displayMetric =
@@ -126,6 +132,8 @@ function getRowRuntimeState(row: LiveBotFlowItem, isDark: boolean): {
     unifiedStatus: 'active',
     wireColor: row.wireColor,
     statusColor: row.wireColor,
+    statusBg: isDark ? '#052E16' : '#ECFDF5',
+    statusBorder: isDark ? '#166534' : '#BBF7D0',
     statusText: displayMetric
   };
 }
@@ -384,18 +392,28 @@ export function LiveBotFlowCard({
                         >
                           {row.integrationLabel}
                         </Text>
-                        <Text
-                          numberOfLines={1}
+                        <View
                           style={[
-                            styles.metricText,
+                            styles.metricBadge,
                             {
-                              fontSize: rf(11.5),
-                              color: runtime.statusColor
+                              backgroundColor: runtime.statusBg,
+                              borderColor: runtime.statusBorder
                             }
                           ]}
                         >
-                          {runtime.statusText}
-                        </Text>
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.metricText,
+                              {
+                                fontSize: rf(10.5),
+                                color: runtime.statusColor
+                              }
+                            ]}
+                          >
+                            {runtime.statusText}
+                          </Text>
+                        </View>
                       </View>
                       {!isInternalUpi ? (
                         <AppBrandLogo
@@ -501,18 +519,28 @@ export function LiveBotFlowCard({
                       >
                         {app.displayName}
                       </Text>
-                      <Text
-                        numberOfLines={1}
+                      <View
                         style={[
-                          styles.metricText,
+                          styles.metricBadge,
                           {
-                            fontSize: rf(11.5),
-                            color: '#16A34A'
+                            backgroundColor: isDark ? '#052E16' : '#ECFDF5',
+                            borderColor: isDark ? '#166534' : '#BBF7D0'
                           }
                         ]}
                       >
-                        Connected
-                      </Text>
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.metricText,
+                            {
+                              fontSize: rf(10.5),
+                              color: '#16A34A'
+                            }
+                          ]}
+                        >
+                          Connected
+                        </Text>
+                      </View>
                     </View>
                     <AppBrandLogo
                       appKey={app.appKey}
@@ -670,7 +698,7 @@ const styles = StyleSheet.create({
     borderColor: '#FFFFFF'
   },
   rightColumn: {
-    width: 118,
+    width: 136,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
@@ -679,15 +707,24 @@ const styles = StyleSheet.create({
   },
   rightTextCol: {
     flex: 1,
-    alignItems: 'flex-end'
+    minWidth: 0,
+    alignItems: 'flex-end',
+    gap: 2
+  },
+  metricBadge: {
+    flexShrink: 0,
+    alignSelf: 'flex-end',
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 7,
+    paddingVertical: 2
   },
   integrationName: {
     fontFamily: FONT_FAMILY.semibold
   },
   metricText: {
-    fontFamily: FONT_FAMILY.semibold,
-    fontVariant: ['tabular-nums'],
-    marginTop: 1
+    fontFamily: FONT_FAMILY.bold,
+    fontVariant: ['tabular-nums']
   },
   integrationBadge: {
     width: 28,

@@ -1,7 +1,6 @@
 import { Bell, ListChecks } from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Line } from 'react-native-svg';
 import { lightTap } from '../../native/haptics';
 import { useResponsiveScale } from '../../theme/responsive';
@@ -28,8 +27,7 @@ export function ChatHeader({
   onPressTasksHub,
   hasNotificationDot = false
 }: ChatHeaderProps): React.JSX.Element {
-  const insets = useSafeAreaInsets();
-  const { colors } = useAppTheme();
+  const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
 
   const tabs: Array<{ key: ChatHeaderTab; label: string }> = [
@@ -42,7 +40,7 @@ export function ChatHeader({
       style={[
         styles.headerOuter,
         {
-          paddingTop: Math.max(insets.top, 8) + 6,
+          paddingTop: 10,
           backgroundColor: colors.canvas
         }
       ]}
@@ -86,7 +84,15 @@ export function ChatHeader({
         </Svg>
       </TouchableOpacity>
 
-      <View style={styles.centerTabsRow}>
+      <View
+        style={[
+          styles.centerTabsRow,
+          {
+            backgroundColor: isDark ? colors.elevated : '#F1F5F9',
+            borderColor: colors.border
+          }
+        ]}
+      >
         {tabs.map((tab) => {
           const active = activeTab === tab.key;
           return (
@@ -97,7 +103,12 @@ export function ChatHeader({
                 lightTap();
                 onSelectTab(tab.key);
               }}
-              style={styles.centerTabBtn}
+              style={[
+                styles.centerTabBtn,
+                active && {
+                  backgroundColor: isDark ? '#3F3F46' : '#FFFFFF'
+                }
+              ]}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
             >
@@ -105,7 +116,7 @@ export function ChatHeader({
                 style={[
                   styles.centerTabText,
                   {
-                    fontSize: rf(16),
+                    fontSize: rf(13.5),
                     color: active ? colors.textPrimary : colors.textMuted,
                     fontFamily: active ? FONT_FAMILY.bold : FONT_FAMILY.semibold,
                     fontWeight: active ? '700' : '600'
@@ -114,14 +125,6 @@ export function ChatHeader({
               >
                 {tab.label}
               </Text>
-              <View
-                style={[
-                  styles.activeUnderline,
-                  {
-                    backgroundColor: active ? colors.textPrimary : 'transparent'
-                  }
-                ]}
-              />
             </TouchableOpacity>
           );
         })}
@@ -219,20 +222,18 @@ const styles = StyleSheet.create({
   centerTabsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 24
+    borderRadius: 999,
+    borderWidth: 1,
+    padding: 3
   },
   centerTabBtn: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 4,
-    gap: 5
+    paddingHorizontal: 16,
+    paddingVertical: 5,
+    borderRadius: 999
   },
   centerTabText: {
     letterSpacing: -0.2
-  },
-  activeUnderline: {
-    width: 18,
-    height: 2.5,
-    borderRadius: 2
   }
 });

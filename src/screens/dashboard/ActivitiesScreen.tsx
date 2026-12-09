@@ -72,25 +72,13 @@ export function ActivitiesScreen({ navigation }: Props): React.JSX.Element {
 
   const handleNavigateRow = (row: LiveBotFlowItem): void => {
     setFocusedRowKey(row.key);
-    const targetAppKey = row.appKey || row.channelKey;
-    if (!row.connected) {
-      navigation.navigate('Apps', targetAppKey ? { focusAppKey: targetAppKey } : undefined);
+    const targetAppKey = (row.appKey || row.channelKey || '').trim();
+    if (!targetAppKey) {
+      navigation.navigate('Apps');
       return;
     }
 
-    if (!row.enabled) {
-      navigation.navigate('BotConfig');
-      return;
-    }
-
-    if (targetAppKey === 'upi_pay' || targetAppKey === 'upi') {
-      navigation.navigate('MainTabs', {
-        screen: 'MoneyTab',
-        params: { segment: 'recovery' }
-      });
-      return;
-    }
-
+    // Every app row (including Direct UPI and internal flows) opens the AI-allocated detail card.
     navigation.navigate('AppActivityDetail', {
       appKey: targetAppKey,
       title: row.integrationLabel,
@@ -380,7 +368,8 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8
+    gap: 10,
+    flexShrink: 0
   },
   hubBtn: {
     width: 36,
@@ -388,6 +377,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     borderWidth: 1,
     alignItems: 'center',
-    justifyContent: 'center'
+    justifyContent: 'center',
+    flexShrink: 0
   }
 });
