@@ -1,7 +1,10 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Path } from 'react-native-svg';
+import { useResponsiveScale } from '../../theme/responsive';
+import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
+import { DancingBot } from './DancingBot';
 
 export interface ChatEmptyStateProps {
   ownerName?: string;
@@ -94,8 +97,21 @@ export function ChatJWallpaper(): React.JSX.Element {
   );
 }
 
-export function ChatEmptyState(_props: ChatEmptyStateProps): React.JSX.Element {
-  return <View style={styles.container} />;
+export function ChatEmptyState({ ownerName }: ChatEmptyStateProps): React.JSX.Element {
+  const { colors } = useAppTheme();
+  const { rf } = useResponsiveScale();
+
+  return (
+    <View style={styles.container}>
+      <DancingBot height={220} width={260} />
+      <Text style={[styles.greeting, { fontSize: rf(20), color: colors.textPrimary }]}>
+        {ownerName ? `Vanakkam ${ownerName}!` : 'Vanakkam!'}
+      </Text>
+      <Text style={[styles.subtitle, { fontSize: rf(14), color: colors.textSecondary }]}>
+        Inniki enna pannalaam? Kelunga, naan paathukaren.
+      </Text>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -111,5 +127,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingBottom: 28
+  },
+  greeting: {
+    marginTop: 4,
+    fontFamily: FONT_FAMILY.bold,
+    textAlign: 'center'
+  },
+  subtitle: {
+    marginTop: 6,
+    paddingHorizontal: 32,
+    fontFamily: FONT_FAMILY.medium,
+    textAlign: 'center'
   }
 });

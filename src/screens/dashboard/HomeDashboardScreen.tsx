@@ -4,13 +4,14 @@ import type { CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowDown,
+  ArrowUp,
   FileSpreadsheet,
   Receipt,
   X
 } from 'lucide-react-native';
 import React, { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Linking,
   type NativeScrollEvent,
@@ -23,7 +24,6 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { EmailVerifyBanner } from '../../components/auth/EmailVerifyBanner';
-import { AutomationsBar } from '../../components/automations/AutomationsBar';
 import { AutomationsPanel } from '../../components/automations/AutomationsPanel';
 import { BlueprintRevealSheet } from '../../components/automations/BlueprintRevealSheet';
 import { AutopilotCard } from '../../components/chat/AutopilotCard';
@@ -31,6 +31,7 @@ import { ChatComposer, type ComposerQuickAction } from '../../components/chat/Ch
 import { ChatEmptyState, ChatJWallpaper } from '../../components/chat/ChatEmptyState';
 import { ChatHeader, type ChatHeaderTab } from '../../components/chat/ChatHeader';
 import { FormattedBotMessage } from '../../components/chat/FormattedBotMessage';
+import { DancingBot } from '../../components/chat/DancingBot';
 import { BOT_BRAND } from '../../config/brand';
 import { AppsScreen } from '../apps/AppsScreen';
 import {
@@ -76,7 +77,8 @@ type Props = CompositeScreenProps<
 >;
 
 const CHAT_RETENTION_MS = 2 * 24 * 60 * 60 * 1000;
-
+/** How far (px) the chat must be from the top/bottom before the jump arrows appear. */
+const SCROLL_ARROW_THRESHOLD = 240;
 interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -243,6 +245,7 @@ function mapUiWidgetToSkillCard(uiWidget?: JeenuUiWidget | null): SkillCardData 
 export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   const queryClient = useQueryClient();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [scrollArrows, setScrollArrows] = useState({ up: false, down: false });
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
   const activeTenant = useTenantStore((s) => s.activeTenant);
   const profile = useAuthStore((s) => s.profile);
@@ -426,9 +429,16 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   };
 
   const handleChatScroll = (event: NativeSyntheticEvent<NativeScrollEvent>): void => {
-    if (event.nativeEvent.contentOffset.y <= 48 && hasMoreHistory && !loadingOlderRef.current) {
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    if (contentOffset.y <= 48 && hasMoreHistory && !loadingOlderRef.current) {
       void loadOlderMessages();
     }
+    const canGoUp = contentOffset.y > SCROLL_ARROW_THRESHOLD;
+    const canGoDown =
+      contentSize.height - layoutMeasurement.height - contentOffset.y > SCROLL_ARROW_THRESHOLD;
+    setScrollArrows((prev) =>
+      prev.up === canGoUp && prev.down === canGoDown ? prev : { up: canGoUp, down: canGoDown }
+    );
   };
 
   const liveActivitiesQuery = useQuery({
@@ -499,6 +509,9 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     const known = new Set<string>();
     for (const m of messages) {
       if (m.uiWidget?.type === 'AUTOPILOT_CARD') known.add(m.uiWidget.data.suggestionId);
+      if (m.uiWidget?.type === 'GENERATIVE_UI' && m.uiWidget.data.suggestionId) {
+        known.add(m.uiWidget.data.suggestionId);
+      }
     }
     const hasUnseen = feedSignature.split(',').some((id) => !known.has(id));
     if (!hasUnseen) return;
@@ -1106,16 +1119,6 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
         </View>
       ) : (
         <>
-          {messages.length > 0 ? (
-            <AutomationsBar
-              runningCount={workflows.filter((w) => w.status === 'ON').length}
-              totalCount={workflows.length}
-              actionsToday={blueprint?.workflows.actionsToday ?? 0}
-              setupPendingCount={(blueprint?.setupChecklist ?? []).filter((i) => !i.done).length}
-              onPress={() => setAutomationsSheetOpen(true)}
-            />
-          ) : null}
-
           <KeyboardAvoidingView
             style={styles.flexOne}
             behavior="padding"
@@ -1421,9 +1424,14 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                       )
                     )}
 
-                    {busy ? (
-                      <View style={styles.busyRow}>
-                        <JeenuAvatar size="sm" />
+                    {/* Kept mounted (collapsed and paused) so the 3D bot appears instantly when thinking starts. */}
+                    <View
+                      style={busy ? styles.busyRow : styles.busyRowHidden}
+                      pointerEvents="none"
+                      accessibilityElementsHidden={!busy}
+                      importantForAccessibility={busy ? 'auto' : 'no-hide-descendants'}
+                    >
+                        <DancingBot mode="think" height={96} width={96} paused={!busy} />
                         <View
                           style={[
                             styles.busyBubble,
@@ -1433,10 +1441,6 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                             }
                           ]}
                         >
-                          <ActivityIndicator
-                            size="small"
-                            color={isDark ? '#60A5FA' : '#0052CC'}
-                          />
                           <Text
                             style={[
                               styles.busyText,
@@ -1446,11 +1450,49 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                             Jeenu is thinking...
                           </Text>
                         </View>
-                      </View>
-                    ) : null}
+                    </View>
                   </>
                 )}
               </ScrollView>
+
+              {messages.length > 0 && (scrollArrows.up || scrollArrows.down) ? (
+                <View style={styles.scrollArrows} pointerEvents="box-none">
+                  {scrollArrows.up ? (
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        lightTap();
+                        scrollRef.current?.scrollTo({ y: 0, animated: true });
+                      }}
+                      style={[
+                        styles.scrollArrowBtn,
+                        { backgroundColor: colors.surface, borderColor: colors.border }
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Scroll to top"
+                    >
+                      <ArrowUp size={18} strokeWidth={2.2} color={colors.textPrimary} />
+                    </TouchableOpacity>
+                  ) : null}
+                  {scrollArrows.down ? (
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        lightTap();
+                        scrollRef.current?.scrollToEnd({ animated: true });
+                      }}
+                      style={[
+                        styles.scrollArrowBtn,
+                        { backgroundColor: colors.surface, borderColor: colors.border }
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Scroll to latest message"
+                    >
+                      <ArrowDown size={18} strokeWidth={2.2} color={colors.textPrimary} />
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              ) : null}
             </View>
 
         <ChatComposer
@@ -1850,6 +1892,31 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10
+  },
+  scrollArrows: {
+    position: 'absolute',
+    right: 14,
+    bottom: 12,
+    gap: 8
+  },
+  scrollArrowBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4
+  },
+  busyRowHidden: {
+    flexDirection: 'row',
+    height: 0,
+    opacity: 0,
+    overflow: 'hidden'
   },
   busyBubble: {
     flexDirection: 'row',

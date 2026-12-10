@@ -1,6 +1,5 @@
 import {
   ArrowLeftRight,
-  Bot,
   ChevronRight,
   IndianRupee,
   Link2
@@ -9,7 +8,6 @@ import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Animated, {
   Easing,
-  interpolate,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -32,7 +30,7 @@ import type {
   IntegrationCatalogItem,
   IntegrationCategory
 } from '../../types/integrations.types';
-import { formatPaiseToInr } from '../../utils/currency';
+import walkSheet from '../../assets/images/jeenu_walk_sheet.png';
 import { AppBrandLogo } from '../apps/AppBrandLogo';
 import { Button } from '../ui/Button';
 import { JeenuAvatar } from '../ui/JeenuAvatar';
@@ -47,7 +45,10 @@ export interface LiveBotFlowCardProps {
   onPressStatusBar?: () => void;
 }
 
-const BADGE_WIDTH = 22;
+const SPRITE_WALK_FRAMES = 8;
+const SPRITE_FRAMES = SPRITE_WALK_FRAMES * 2;
+const SPRITE_SIZE = 40;
+const SPRITE_OVERHANG = 10;
 
 function toCategory(raw?: string): IntegrationCategory {
   if (
@@ -84,60 +85,52 @@ function getRowBadgePalette(wireColor: string, isDark: boolean) {
   };
 }
 
-function getRowRuntimeState(row: LiveBotFlowItem, isDark: boolean): {
-  active: boolean;
-  unifiedStatus: 'active' | 'attention' | 'disconnected';
-  wireColor: string;
-  statusColor: string;
-  statusBg: string;
-  statusBorder: string;
-  statusText: string;
-} {
-  if (!row.connected) {
+function getRowRuntimeState(
+  row: LiveBotFlowItem,
+  isDark: boolean
+): { active: boolean; wireColor: string } {
+  if (!row.connected || !row.enabled) {
     const palette = getStatusPalette(
-      mapBotRuntimeToUnifiedStatus('OFFLINE'),
+      mapBotRuntimeToUnifiedStatus(row.connected ? 'PAUSED' : 'OFFLINE'),
       isDark
     );
-    return {
-      active: false,
-      unifiedStatus: 'disconnected',
-      wireColor: palette.dotColor,
-      statusColor: palette.color,
-      statusBg: palette.bg,
-      statusBorder: palette.border,
-      statusText: 'Offline'
-    };
+    return { active: false, wireColor: palette.dotColor };
   }
-  if (!row.enabled) {
-    const palette = getStatusPalette(
-      mapBotRuntimeToUnifiedStatus('PAUSED'),
-      isDark
-    );
-    return {
-      active: false,
-      unifiedStatus: 'attention',
-      wireColor: palette.dotColor,
-      statusColor: palette.color,
-      statusBg: palette.bg,
-      statusBorder: palette.border,
-      statusText: 'Action Needed'
-    };
-  }
-  const displayMetric =
-    row.metricKind === 'paise'
-      ? formatPaiseToInr(row.metricPaise ?? '0')
-      : row.metricValue;
-  return {
-    active: true,
-    unifiedStatus: 'active',
-    wireColor: row.wireColor,
-    statusColor: row.wireColor,
-    statusBg: isDark ? '#052E16' : '#ECFDF5',
-    statusBorder: isDark ? '#166534' : '#BBF7D0',
-    statusText: displayMetric
-  };
+  return { active: true, wireColor: row.wireColor };
 }
 
+// Phases of one round trip, as fractions of the loop: walk out, pick up the sack, walk back, drop it.
+const OUT_END = 0.42;
+const PICKUP_END = 0.5;
+const BACK_END = 0.92;
+
+/** Where Jeenu is (0 = bot tile, 1 = app), which way it faces, its sprite frame and pickup hop. */
+function walkState(t: number, stepsPerLeg: number) {
+  'worklet';
+  const stride = (p: number) => Math.floor(((p * stepsPerLeg) % 1) * SPRITE_WALK_FRAMES);
+  if (t < OUT_END) {
+    const p = t / OUT_END;
+    return { along: p, facingLeft: false, frame: stride(p), hop: 0 };
+  }
+  if (t < PICKUP_END) {
+    const p = (t - OUT_END) / (PICKUP_END - OUT_END);
+    return p < 0.5
+      ? { along: 1, facingLeft: false, frame: 0, hop: 0 }
+      : { along: 1, facingLeft: false, frame: SPRITE_WALK_FRAMES, hop: Math.sin((p - 0.5) * 2 * Math.PI) * 3 };
+  }
+  if (t < BACK_END) {
+    const p = (t - PICKUP_END) / (BACK_END - PICKUP_END);
+    return { along: 1 - p, facingLeft: true, frame: SPRITE_WALK_FRAMES + stride(p), hop: 0 };
+  }
+  const dropped = (t - BACK_END) / (1 - BACK_END) >= 0.4;
+  return { along: 0, facingLeft: !dropped, frame: dropped ? 0 : SPRITE_WALK_FRAMES, hop: 0 };
+}
+
+/**
+ * Jeenu walks from the bot tile to the app, picks up a sack of data and carries it back.
+ * The 3D bot is pre-rendered into `jeenu_walk_sheet.png`: 8 walk frames empty-handed, then 8
+ * carrying the sack, all facing right (mirrored for the walk back).
+ */
 function AnimatedBotTrack({
   wireColor,
   active,
@@ -148,16 +141,13 @@ function AnimatedBotTrack({
   delayMs: number;
 }): React.JSX.Element {
   const [trackWidth, setTrackWidth] = useState(56);
-  const progress = useSharedValue(0);
+  const trip = useSharedValue(0);
 
   useEffect(() => {
-    progress.value = 0;
+    trip.value = 0;
     const timer = setTimeout(() => {
-      progress.value = withRepeat(
-        withTiming(1, {
-          duration: active ? 1850 : 2800,
-          easing: Easing.inOut(Easing.ease)
-        }),
+      trip.value = withRepeat(
+        withTiming(1, { duration: active ? 5600 : 9000, easing: Easing.linear }),
         -1,
         false
       );
@@ -166,22 +156,28 @@ function AnimatedBotTrack({
     return () => {
       clearTimeout(timer);
     };
-  }, [active, delayMs, progress]);
+  }, [active, delayMs, trip]);
 
-  const travelDistance = Math.max(trackWidth - BADGE_WIDTH, 16);
+  // The sprite frames have empty space around the bot, so let the frame overhang the track ends.
+  const startX = -SPRITE_OVERHANG;
+  const endX = Math.max(trackWidth - SPRITE_SIZE + SPRITE_OVERHANG, startX + 16);
+  const stepsPerLeg = Math.max(2, Math.round((endX - startX) / 14));
 
-  const badgeAnimatedStyle = useAnimatedStyle(() => {
-    const translateX = interpolate(progress.value, [0, 1], [0, travelDistance]);
-    const opacity = interpolate(
-      progress.value,
-      [0, 0.12, 0.88, 1],
-      [0.45, 1, 1, 0.45]
-    );
+  const walkerStyle = useAnimatedStyle(() => {
+    const s = walkState(trip.value, stepsPerLeg);
     return {
-      transform: [{ translateX }],
-      opacity: active ? opacity : opacity * 0.72
+      opacity: active ? 1 : 0.6,
+      transform: [
+        { translateX: startX + (endX - startX) * s.along },
+        { translateY: -s.hop },
+        { scaleX: s.facingLeft ? -1 : 1 }
+      ]
     };
-  }, [active, travelDistance]);
+  }, [active, startX, endX, stepsPerLeg]);
+
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -walkState(trip.value, stepsPerLeg).frame * SPRITE_SIZE }]
+  }), [stepsPerLeg]);
 
   return (
     <View
@@ -193,12 +189,18 @@ function AnimatedBotTrack({
       }}
       style={styles.trackContainer}
     >
-      <Svg height={16} width="100%" viewBox="0 0 100 16" preserveAspectRatio="none">
+      <Svg
+        height={8}
+        width="100%"
+        viewBox="0 0 100 8"
+        preserveAspectRatio="none"
+        style={styles.trackLine}
+      >
         <Line
           x1="2"
-          y1="8"
+          y1="4"
           x2="98"
-          y2="8"
+          y2="4"
           stroke={wireColor}
           strokeOpacity={active ? 0.85 : 0.45}
           strokeWidth={2}
@@ -206,14 +208,12 @@ function AnimatedBotTrack({
         />
       </Svg>
 
-      <Animated.View
-        style={[
-          styles.glidingPill,
-          { backgroundColor: wireColor },
-          badgeAnimatedStyle
-        ]}
-      >
-        <Bot size={11} strokeWidth={2.4} color="#FFFFFF" />
+      <Animated.View style={[styles.walker, walkerStyle]}>
+        <Animated.Image
+          source={walkSheet}
+          style={[styles.walkSheet, sheetStyle]}
+          fadeDuration={0}
+        />
       </Animated.View>
     </View>
   );
@@ -353,26 +353,6 @@ export function LiveBotFlowCard({
                       >
                         <JeenuAvatar size="sm" isActive={runtime.active} />
                       </View>
-                      <View style={styles.leftTextCol}>
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            styles.botLabel,
-                            { fontSize: rf(12.5), color: colors.textPrimary }
-                          ]}
-                        >
-                          {row.botName}
-                        </Text>
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            styles.taskLabel,
-                            { fontSize: rf(11), color: colors.textMuted }
-                          ]}
-                        >
-                          {row.taskName}
-                        </Text>
-                      </View>
                     </View>
 
                     <AnimatedBotTrack
@@ -392,28 +372,6 @@ export function LiveBotFlowCard({
                         >
                           {row.integrationLabel}
                         </Text>
-                        <View
-                          style={[
-                            styles.metricBadge,
-                            {
-                              backgroundColor: runtime.statusBg,
-                              borderColor: runtime.statusBorder
-                            }
-                          ]}
-                        >
-                          <Text
-                            numberOfLines={1}
-                            style={[
-                              styles.metricText,
-                              {
-                                fontSize: rf(10.5),
-                                color: runtime.statusColor
-                              }
-                            ]}
-                          >
-                            {runtime.statusText}
-                          </Text>
-                        </View>
                       </View>
                       {!isInternalUpi ? (
                         <AppBrandLogo
@@ -480,26 +438,6 @@ export function LiveBotFlowCard({
                     >
                       <JeenuAvatar size="sm" isActive />
                     </View>
-                    <View style={styles.leftTextCol}>
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.botLabel,
-                          { fontSize: rf(12.5), color: colors.textPrimary }
-                        ]}
-                      >
-                        Jeenu AI
-                      </Text>
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.taskLabel,
-                          { fontSize: rf(11), color: colors.textMuted }
-                        ]}
-                      >
-                        App Sync
-                      </Text>
-                    </View>
                   </View>
 
                   <AnimatedBotTrack
@@ -519,28 +457,6 @@ export function LiveBotFlowCard({
                       >
                         {app.displayName}
                       </Text>
-                      <View
-                        style={[
-                          styles.metricBadge,
-                          {
-                            backgroundColor: isDark ? '#052E16' : '#ECFDF5',
-                            borderColor: isDark ? '#166534' : '#BBF7D0'
-                          }
-                        ]}
-                      >
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            styles.metricText,
-                            {
-                              fontSize: rf(10.5),
-                              color: '#16A34A'
-                            }
-                          ]}
-                        >
-                          Connected
-                        </Text>
-                      </View>
                     </View>
                     <AppBrandLogo
                       appKey={app.appKey}
@@ -653,10 +569,8 @@ const styles = StyleSheet.create({
     gap: 8
   },
   leftColumn: {
-    width: 102,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
     flexShrink: 0
   },
   botSquareTile: {
@@ -668,34 +582,31 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     flexShrink: 0
   },
-  leftTextCol: {
-    flex: 1,
-    justifyContent: 'center'
-  },
-  botLabel: {
-    fontFamily: FONT_FAMILY.bold
-  },
-  taskLabel: {
-    fontFamily: FONT_FAMILY.medium,
-    marginTop: 1
-  },
   trackContainer: {
     flex: 1,
-    height: 24,
-    justifyContent: 'center',
+    height: SPRITE_SIZE,
+    marginVertical: -4,
     position: 'relative',
     marginHorizontal: 2
   },
-  glidingPill: {
+  // The dashed wire sits under the sprite's feet so Jeenu walks along it.
+  trackLine: {
     position: 'absolute',
     left: 0,
-    width: BADGE_WIDTH,
-    height: 16,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF'
+    right: 0,
+    bottom: 0
+  },
+  walker: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: SPRITE_SIZE,
+    height: SPRITE_SIZE,
+    overflow: 'hidden'
+  },
+  walkSheet: {
+    width: SPRITE_SIZE * SPRITE_FRAMES,
+    height: SPRITE_SIZE
   },
   rightColumn: {
     width: 136,
@@ -711,20 +622,8 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: 2
   },
-  metricBadge: {
-    flexShrink: 0,
-    alignSelf: 'flex-end',
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 7,
-    paddingVertical: 2
-  },
   integrationName: {
     fontFamily: FONT_FAMILY.semibold
-  },
-  metricText: {
-    fontFamily: FONT_FAMILY.bold,
-    fontVariant: ['tabular-nums']
   },
   integrationBadge: {
     width: 28,

@@ -278,6 +278,8 @@ export type GenerativeUiBlock =
 
 export interface GenerativeUiWidgetData {
   surfaceId: string;
+  /** Set when autopilot posted this card as a live app update. */
+  suggestionId?: string;
   title: string;
   subtitle?: string;
   blocks: GenerativeUiBlock[];
