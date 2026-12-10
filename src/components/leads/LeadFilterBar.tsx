@@ -17,9 +17,9 @@ export interface LeadFilterBarProps {
 const FILTER_OPTIONS: Array<{ label: string; value: LeadFilterValue }> = [
   { label: 'All', value: 'ALL' },
   { label: 'New', value: 'NEW' },
-  { label: `${BOT_BRAND.name} Active`, value: 'AI_CHATTING' },
-  { label: 'Needs attention', value: 'HOT' },
-  { label: 'Converted', value: 'CONVERTED' }
+  { label: 'Qualified', value: 'QUALIFIED' },
+  { label: 'Follow-Up', value: 'FOLLOW_UP' },
+  { label: 'Won', value: 'WON' }
 ];
 
 export function LeadFilterBar({

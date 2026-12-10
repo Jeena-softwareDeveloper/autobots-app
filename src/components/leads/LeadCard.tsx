@@ -1,4 +1,11 @@
-import { Check, Phone, Send } from 'lucide-react-native';
+import {
+  CalendarClock,
+  Check,
+  CheckCircle2,
+  MessageSquare,
+  Phone,
+  Send
+} from 'lucide-react-native';
 import React, { useRef } from 'react';
 import {
   ActivityIndicator,
@@ -18,7 +25,8 @@ import { getStatusPalette, type UnifiedStatusKey } from '../../theme/statusToken
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
 import type { Lead, LeadStatus } from '../../types/lead.types';
-import { formatTimeAgoOrClock } from '../../utils/date';
+import { formatPaiseToInr } from '../../utils/currency';
+import { formatShortDate, formatTimeAgoOrClock } from '../../utils/date';
 import { formatDisplayPhone } from '../../utils/phone';
 
 export interface LeadCardProps {
@@ -30,6 +38,11 @@ export interface LeadCardProps {
   onPress: () => void;
   onLongPress?: () => void;
   onPressOutreach?: () => void;
+  onPressWhatsApp?: () => void;
+  onPressLogCall?: () => void;
+  onPressMarkWon?: () => void;
+  /** Overrides the default dialer launch, e.g. to prompt for a call outcome afterwards. */
+  onPressCall?: () => void;
 }
 
 const LEAD_STATUS_MAP: Record<
@@ -37,10 +50,13 @@ const LEAD_STATUS_MAP: Record<
   { statusKey: UnifiedStatusKey; label: string }
 > = {
   NEW: { statusKey: 'off', label: 'New' },
-  AI_CHATTING: { statusKey: 'active', label: 'Messaged by Jeenu' },
-  HOT: { statusKey: 'attention', label: 'Hot' },
-  CONVERTED: { statusKey: 'active', label: 'Converted' },
-  LOST: { statusKey: 'off', label: 'Off' }
+  AI_CHATTING: { statusKey: 'active', label: 'AI WhatsApp' },
+  HOT: { statusKey: 'attention', label: 'Qualified' },
+  QUALIFIED: { statusKey: 'attention', label: 'Qualified' },
+  FOLLOW_UP: { statusKey: 'attention', label: 'Follow-Up' },
+  CONVERTED: { statusKey: 'active', label: 'Won' },
+  WON: { statusKey: 'active', label: 'Won' },
+  LOST: { statusKey: 'off', label: 'Lost' }
 };
 
 function resolveSourceLabel(code: string, fallback: string): string {
@@ -68,14 +84,19 @@ export function LeadCard({
   selected = false,
   selectionMode = false,
   outreachLoading = false,
-  whatsappConnected = true,
+  whatsappConnected: _whatsappConnected = true,
   onPress,
   onLongPress,
-  onPressOutreach
+  onPressOutreach,
+  onPressWhatsApp,
+  onPressLogCall,
+  onPressMarkWon,
+  onPressCall
 }: LeadCardProps): React.JSX.Element {
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
   const swipeRef = useRef<SwipeableMethods>(null);
+  const isWon = lead.status === 'WON' || lead.status === 'CONVERTED';
 
   const meta = LEAD_STATUS_MAP[lead.status] ?? {
     statusKey: 'off' as UnifiedStatusKey,
@@ -95,6 +116,10 @@ export function LeadCard({
   const handleCall = (): void => {
     lightTap();
     swipeRef.current?.close();
+    if (onPressCall) {
+      onPressCall();
+      return;
+    }
     if (lead.contactPhone) {
       void Linking.openURL(`tel:${lead.contactPhone}`);
     }
@@ -238,6 +263,48 @@ export function LeadCard({
                   {sourceLabel}
                 </Text>
               </View>
+
+              {lead.dealAmountPaise ? (
+                <View
+                  style={[
+                    styles.dealPill,
+                    {
+                      backgroundColor: isDark ? '#14532D' : '#DCFCE7',
+                      borderColor: isDark ? '#166534' : '#86EFAC'
+                    }
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.sourceLabel,
+                      { fontSize: rf(11), color: isDark ? '#86EFAC' : '#15803D' }
+                    ]}
+                  >
+                    {formatPaiseToInr(lead.dealAmountPaise)}
+                  </Text>
+                </View>
+              ) : lead.nextFollowUpAt ? (
+                <View
+                  style={[
+                    styles.dealPill,
+                    {
+                      backgroundColor: isDark ? '#1E293B' : '#EFF6FF',
+                      borderColor: isDark ? '#334155' : '#BFDBFE'
+                    }
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.sourceLabel,
+                      { fontSize: rf(11), color: isDark ? '#93C5FD' : '#1D4ED8' }
+                    ]}
+                  >
+                    Next: {formatShortDate(lead.nextFollowUpAt)}
+                  </Text>
+                </View>
+              ) : null}
             </View>
 
             <Text
@@ -250,7 +317,7 @@ export function LeadCard({
               {subParts.join(' · ')}
             </Text>
 
-            {lead.conversation?.lastMessagePreview ? (
+            {lead.conversation?.lastMessagePreview || lead.aiSummary ? (
               <Text
                 numberOfLines={1}
                 style={[
@@ -258,73 +325,174 @@ export function LeadCard({
                   { fontSize: rf(12.5), color: colors.textMuted }
                 ]}
               >
-                {lead.conversation.lastMessagePreview}
+                {lead.conversation?.lastMessagePreview ?? lead.aiSummary}
               </Text>
             ) : null}
-          </View>
 
-          {!selectionMode && !whatsappConnected ? (
-            <TouchableOpacity
-              activeOpacity={0.82}
-              onPress={handleCall}
-              style={[
-                styles.outreachBtn,
-                styles.callActionBtn,
-                { backgroundColor: isDark ? '#052E16' : '#ECFDF5' }
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={`Call ${lead.contactName}`}
-            >
-              <Phone size={13} strokeWidth={2.2} color={isDark ? '#4ADE80' : '#16A34A'} />
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.outreachText,
-                  {
-                    fontSize: rf(12.5),
-                    color: isDark ? '#4ADE80' : '#15803D'
-                  }
-                ]}
-              >
-                Call
-              </Text>
-            </TouchableOpacity>
-          ) : !selectionMode && onPressOutreach ? (
-            <TouchableOpacity
-              activeOpacity={0.82}
-              disabled={outreachLoading}
-              onPress={() => {
-                lightTap();
-                onPressOutreach();
-              }}
-              style={[
-                styles.outreachBtn,
-                { backgroundColor: isDark ? '#1E293B' : '#EFF6FF' }
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={`Ask ${BOT_BRAND.name} to message ${lead.contactName}`}
-            >
-              {outreachLoading ? (
-                <ActivityIndicator
-                  size="small"
-                  color={isDark ? '#93C5FD' : '#0052CC'}
-                />
-              ) : (
-                <Text
-                  numberOfLines={1}
+            {!selectionMode ? (
+              <View style={styles.quickActionBar}>
+                <TouchableOpacity
+                  activeOpacity={0.82}
+                  onPress={handleCall}
                   style={[
-                    styles.outreachText,
+                    styles.actionChip,
                     {
-                      fontSize: rf(12.5),
-                      color: isDark ? '#93C5FD' : '#0052CC'
+                      backgroundColor: isDark ? '#052E16' : '#ECFDF5',
+                      borderColor: isDark ? '#166534' : '#BBF7D0'
                     }
                   ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Call ${lead.contactName}`}
                 >
-                  Ask {BOT_BRAND.name}
-                </Text>
-              )}
-            </TouchableOpacity>
-          ) : null}
+                  <Phone size={12.5} strokeWidth={2.2} color={isDark ? '#4ADE80' : '#16A34A'} />
+                  <Text
+                    style={[
+                      styles.actionChipText,
+                      { fontSize: rf(11.5), color: isDark ? '#4ADE80' : '#15803D' }
+                    ]}
+                  >
+                    Call
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  activeOpacity={0.82}
+                  disabled={outreachLoading}
+                  onPress={() => {
+                    lightTap();
+                    if (onPressWhatsApp) {
+                      onPressWhatsApp();
+                    } else if (onPressOutreach) {
+                      onPressOutreach();
+                    } else if (lead.contactPhone) {
+                      const digits = lead.contactPhone.replace(/\D/g, '');
+                      void Linking.openURL(`https://wa.me/${digits}`);
+                    }
+                  }}
+                  style={[
+                    styles.actionChip,
+                    {
+                      backgroundColor: isDark ? '#172554' : '#EFF6FF',
+                      borderColor: isDark ? '#1D4ED8' : '#BFDBFE'
+                    }
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`WhatsApp ${lead.contactName}`}
+                >
+                  {outreachLoading ? (
+                    <ActivityIndicator size="small" color={isDark ? '#93C5FD' : '#0052CC'} />
+                  ) : (
+                    <>
+                      <MessageSquare
+                        size={12.5}
+                        strokeWidth={2.2}
+                        color={isDark ? '#93C5FD' : '#0052CC'}
+                      />
+                      <Text
+                        style={[
+                          styles.actionChipText,
+                          { fontSize: rf(11.5), color: isDark ? '#93C5FD' : '#0052CC' }
+                        ]}
+                      >
+                        WhatsApp
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+
+                {onPressLogCall ? (
+                  <TouchableOpacity
+                    activeOpacity={0.82}
+                    onPress={() => {
+                      lightTap();
+                      onPressLogCall();
+                    }}
+                    style={[
+                      styles.actionChip,
+                      {
+                        backgroundColor: isDark ? '#27272A' : '#F8FAFC',
+                        borderColor: colors.border
+                      }
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Log call or schedule follow-up for ${lead.contactName}`}
+                  >
+                    <CalendarClock size={12.5} strokeWidth={2.1} color={colors.textSecondary} />
+                    <Text
+                      style={[
+                        styles.actionChipText,
+                        { fontSize: rf(11.5), color: colors.textSecondary }
+                      ]}
+                    >
+                      Follow-Up
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                {onPressMarkWon ? (
+                  <TouchableOpacity
+                    activeOpacity={0.82}
+                    onPress={() => {
+                      lightTap();
+                      onPressMarkWon();
+                    }}
+                    style={[
+                      styles.actionChip,
+                      {
+                        backgroundColor: isWon
+                          ? isDark
+                            ? '#14532D'
+                            : '#DCFCE7'
+                          : isDark
+                            ? '#451A03'
+                            : '#FFFBEB',
+                        borderColor: isWon
+                          ? isDark
+                            ? '#166534'
+                            : '#86EFAC'
+                          : isDark
+                            ? '#92400E'
+                            : '#FDE68A'
+                      }
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Mark won for ${lead.contactName}`}
+                  >
+                    <CheckCircle2
+                      size={12.5}
+                      strokeWidth={2.2}
+                      color={
+                        isWon
+                          ? isDark
+                            ? '#4ADE80'
+                            : '#16A34A'
+                          : isDark
+                            ? '#FCD34D'
+                            : '#B45309'
+                      }
+                    />
+                    <Text
+                      style={[
+                        styles.actionChipText,
+                        {
+                          fontSize: rf(11.5),
+                          color: isWon
+                            ? isDark
+                              ? '#86EFAC'
+                              : '#15803D'
+                            : isDark
+                              ? '#FCD34D'
+                              : '#B45309'
+                        }
+                      ]}
+                    >
+                      {isWon ? 'Won' : 'Won ₹'}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
         </View>
       </TouchableOpacity>
     </ReanimatedSwipeable>
@@ -439,5 +607,29 @@ const styles = StyleSheet.create({
   swipeBtnText: {
     fontFamily: FONT_FAMILY.semibold,
     color: '#FFFFFF'
+  },
+  dealPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    borderWidth: 1
+  },
+  quickActionBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+    marginTop: 6
+  },
+  actionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1
+  },
+  actionChipText: {
+    fontFamily: FONT_FAMILY.semibold
   }
 });

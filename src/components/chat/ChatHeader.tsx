@@ -17,6 +17,7 @@ export interface ChatHeaderProps {
   onPressNotifications: () => void;
   onPressTasksHub?: () => void;
   hasNotificationDot?: boolean;
+  pendingFlowsCount?: number;
 }
 
 export function ChatHeader({
@@ -25,7 +26,8 @@ export function ChatHeader({
   onPressMenu,
   onPressNotifications,
   onPressTasksHub,
-  hasNotificationDot = false
+  hasNotificationDot = false,
+  pendingFlowsCount = 0
 }: ChatHeaderProps): React.JSX.Element {
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
@@ -147,9 +149,28 @@ export function ChatHeader({
               }
             ]}
             accessibilityRole="button"
-            accessibilityLabel="AI Tasks Hub"
+            accessibilityLabel={
+              pendingFlowsCount > 0
+                ? `${pendingFlowsCount} pending flows`
+                : 'AI Tasks Hub'
+            }
           >
             <ListChecks size={17} strokeWidth={2} color={colors.textPrimary} />
+            {pendingFlowsCount > 0 ? (
+              <View
+                style={[
+                  styles.countBadge,
+                  {
+                    backgroundColor: '#D97706',
+                    borderColor: colors.surface
+                  }
+                ]}
+              >
+                <Text style={styles.countBadgeText}>
+                  {pendingFlowsCount > 9 ? '9+' : String(pendingFlowsCount)}
+                </Text>
+              </View>
+            ) : null}
           </TouchableOpacity>
         ) : null}
 
@@ -218,6 +239,24 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
     borderWidth: 1.5
+  },
+  countBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 8.5,
+    borderWidth: 1.5,
+    paddingHorizontal: 3,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  countBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    lineHeight: 11,
+    fontFamily: FONT_FAMILY.bold
   },
   centerTabsRow: {
     flexDirection: 'row',

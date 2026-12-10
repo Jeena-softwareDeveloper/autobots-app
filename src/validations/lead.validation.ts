@@ -22,7 +22,18 @@ export const createLeadSchema = z.object({
 });
 
 export const updateLeadSchema = z.object({
-  status: z.enum(['NEW', 'AI_CHATTING', 'HOT', 'CONVERTED', 'LOST']).optional(),
+  status: z
+    .enum([
+      'NEW',
+      'AI_CHATTING',
+      'HOT',
+      'QUALIFIED',
+      'FOLLOW_UP',
+      'CONVERTED',
+      'WON',
+      'LOST'
+    ])
+    .optional(),
   aiAutoReply: z.boolean().optional(),
   contactName: z.string().trim().min(1).max(160).optional(),
   companyName: z.string().trim().max(160).nullable().optional(),

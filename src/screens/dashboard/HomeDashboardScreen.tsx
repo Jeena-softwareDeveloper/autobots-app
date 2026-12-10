@@ -4,8 +4,6 @@ import type { CompositeScreenProps } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ChevronRight,
-  Clock,
   FileSpreadsheet,
   Receipt,
   X
@@ -432,20 +430,6 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     staleTime: 15000
   });
 
-  const quickActionsQuery = useQuery({
-    queryKey: [
-      'jeenu-quick-actions',
-      activeTenantId,
-      activeTenant?.businessName,
-      activeTenant?.businessCategory,
-      activeTenant?.businessDetails
-    ],
-    queryFn: () => jeenuService.getQuickActions(),
-    enabled: Boolean(activeTenantId),
-    staleTime: 1000 * 60 * 30,
-    retry: 1
-  });
-
   const activeLeadsCount = liveActivitiesQuery.data?.pipeline.activeLeadsCount ?? 0;
   const pendingDuesCount = liveActivitiesQuery.data?.pipeline.dueInvoicesCount ?? 0;
 
@@ -865,79 +849,41 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     );
   };
 
-  const recentTasks: ComposerQuickAction[] = useMemo(() => {
-    const pills: ComposerQuickAction[] = [];
-
-    pills.push({
-      key: 'try_skills',
-      label: 'Try Skills',
-      iconKind: 'skills',
-      onPress: () => navigation.navigate('TenantSkills')
-    });
-
-    const aiActions = quickActionsQuery.data?.actions ?? [];
-    if (aiActions.length > 0) {
-      for (const action of aiActions) {
-        pills.push({
-          key: `ai_${action.key}`,
-          label: action.label,
-          iconKind: action.iconKind,
-          dotColor:
-            action.iconKind === 'dot'
-              ? /due|emi|collect|pay/i.test(action.label)
-                ? DESIGN_TOKENS.statusPendingDot
-                : DESIGN_TOKENS.statusActiveDot
-              : undefined,
-          onPress: () => void sendChatMessage(action.prompt)
-        });
-      }
-      return pills;
-    }
-
-    pills.push(
+  const coreLoopQuickActions = useMemo<ComposerQuickAction[]>(
+    () => [
       {
-        key: 'create_ads',
-        label: 'Create Ads',
+        key: 'launch_meta_ad',
+        label: 'Launch Meta Ad',
+        variant: 'primary',
         iconKind: 'ads',
         onPress: () =>
-          void sendChatMessage(
-            `Prepare a local Meta ad campaign for ${activeTenant?.businessName ?? 'my business'}`
-          )
+          void sendChatMessage('Help me launch a Meta Ad campaign to get leads')
       },
       {
-        key: 'voice_bill',
-        label: 'Voice Bill',
+        key: 'todays_hot_leads',
+        label: "Today's Hot Leads",
         iconKind: 'dot',
-        dotColor: DESIGN_TOKENS.statusActiveDot,
-        onPress: () => setTriggerVoiceNonce((n) => n + 1)
+        dotColor: '#F97316',
+        onPress: () =>
+          void sendChatMessage("Show today's hot and qualified leads")
       },
       {
-        key: 'pending_dues',
-        label: pendingDuesCount > 0 ? `${pendingDuesCount} Pending Dues` : 'Pending Dues',
+        key: 'pending_follow_ups',
+        label: 'Pending Follow-Ups',
         iconKind: 'dot',
-        dotColor: DESIGN_TOKENS.statusPendingDot,
-        onPress: () => void sendChatMessage('Show pending dues')
+        dotColor: '#EAB308',
+        onPress: () => void sendChatMessage('Show leads with pending follow-ups')
+      },
+      {
+        key: 'sales_closed_today',
+        label: 'Sales Closed Today',
+        iconKind: 'spark',
+        onPress: () =>
+          void sendChatMessage("Show today's closed sales and revenue summary")
       }
-    );
-
-    if (activeLeadsCount > 0) {
-      pills.push({
-        key: 'active_leads',
-        label: `${activeLeadsCount} Active Leads`,
-        iconKind: 'dot',
-        dotColor: DESIGN_TOKENS.statusActiveDot,
-        onPress: () => void sendChatMessage('Show hot leads')
-      });
-    }
-
-    return pills;
-  }, [
-    activeLeadsCount,
-    activeTenant?.businessName,
-    navigation,
-    pendingDuesCount,
-    quickActionsQuery.data?.actions
-  ]);
+    ],
+    [activeSessionId, busy]
+  );
 
   return (
     <SafeAreaView
@@ -948,7 +894,14 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
         activeTab={headerTab}
         onSelectTab={setHeaderTab}
         onPressMenu={openSidebar}
-        onPressTasksHub={() => navigation.navigate('AiTasksHub')}
+        onPressTasksHub={() => {
+          if (pendingFlows.length > 0) {
+            setPendingFlowsSheetOpen(true);
+          } else {
+            navigation.navigate('AiTasksHub');
+          }
+        }}
+        pendingFlowsCount={pendingFlows.length}
         onPressNotifications={() => navigation.navigate('ActivitiesTab')}
         hasNotificationDot={pendingDuesCount > 0 || activeLeadsCount > 0}
       />
@@ -1263,57 +1216,11 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
               </ScrollView>
             </View>
 
-        {pendingFlows.length > 0 ? (
-          <View style={styles.pendingFlowsBarWrap}>
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => {
-                lightTap();
-                setPendingFlowsSheetOpen(true);
-              }}
-              style={[
-                styles.pendingFlowsPill,
-                {
-                  backgroundColor: isDark ? '#451A03' : '#FFFBEB',
-                  borderColor: isDark ? '#B45309' : '#FCD34D'
-                }
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={`Open ${pendingFlows.length} pending flows`}
-            >
-              <Clock
-                size={14}
-                strokeWidth={2.2}
-                color={isDark ? '#FBBF24' : '#B45309'}
-              />
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.pendingFlowsPillText,
-                  {
-                    fontSize: rf(12.2),
-                    color: isDark ? '#FDE68A' : '#92400E'
-                  }
-                ]}
-              >
-                {pendingFlows.length === 1
-                  ? `1 Pending Flow · ${pendingFlows[0]!.title}`
-                  : `${pendingFlows.length} Pending Flows · Tap to resume`}
-              </Text>
-              <ChevronRight
-                size={14}
-                strokeWidth={2.2}
-                color={isDark ? '#FBBF24' : '#B45309'}
-              />
-            </TouchableOpacity>
-          </View>
-        ) : null}
-
         <ChatComposer
           onSendText={handleSendText}
           onVoiceAudioReady={(audio) => void handleVoiceAudioReady(audio)}
           onPressAttach={() => setAttachSheetOpen(true)}
-          quickActions={recentTasks}
+          quickActions={coreLoopQuickActions}
           triggerVoiceNonce={triggerVoiceNonce}
           busy={busy}
         />
@@ -1521,6 +1428,23 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
               </View>
             );
           })}
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => {
+              lightTap();
+              setPendingFlowsSheetOpen(false);
+              navigation.navigate('AiTasksHub');
+            }}
+            style={[
+              styles.pendingHubFooterBtn,
+              { borderColor: colors.border, backgroundColor: colors.surface }
+            ]}
+            accessibilityRole="button"
+          >
+            <Text style={[styles.pendingHubFooterText, { fontSize: rf(13), color: DESIGN_TOKENS.primary }]}>
+              Open Full Tasks &amp; Schedules Hub
+            </Text>
+          </TouchableOpacity>
         </View>
       </ModalSheet>
 
@@ -1698,26 +1622,19 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontFamily: FONT_FAMILY.regular
   },
-  pendingFlowsBarWrap: {
-    paddingHorizontal: 14,
-    paddingTop: 4,
-    paddingBottom: 2
-  },
-  pendingFlowsPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 7
-  },
-  pendingFlowsPillText: {
-    flex: 1,
-    fontFamily: FONT_FAMILY.semibold
-  },
   pendingSheetList: {
     gap: 10
+  },
+  pendingHubFooterBtn: {
+    marginTop: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  pendingHubFooterText: {
+    fontFamily: FONT_FAMILY.bold
   },
   pendingSheetRow: {
     flexDirection: 'row',

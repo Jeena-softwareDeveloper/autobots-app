@@ -1,6 +1,6 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link2, Minus, Plus } from 'lucide-react-native';
+import { Link2, Minus, Plus, Trash2 } from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { AppBrandLogo } from '../../components/apps/AppBrandLogo';
@@ -17,6 +17,7 @@ import { ToggleSwitch } from '../../components/ui/ToggleSwitch';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import type { AppStackParamList } from '../../navigation/navigationTypes';
 import { integrationsService } from '../../services/integrationsService';
+import { jeenuService } from '../../services/jeenuService';
 import { tenantService } from '../../services/tenantService';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
@@ -52,6 +53,29 @@ export function BotConfigScreen({ navigation }: Props): React.JSX.Element {
     queryFn: () => integrationsService.listCatalog(),
     enabled: Boolean(activeTenantId),
     staleTime: 20000
+  });
+
+  const memoriesQuery = useQuery({
+    queryKey: ['jeenu-memories', activeTenantId],
+    queryFn: () => jeenuService.listMemories(),
+    enabled: Boolean(activeTenantId),
+    staleTime: 30000
+  });
+
+  const deleteMemoryMutation = useMutation({
+    mutationFn: (memoryId: string) => jeenuService.deleteMemory(memoryId),
+    onSuccess: (_res, memoryId) => {
+      successPulse();
+      queryClient.setQueryData<{
+        memories: Array<{ id: string; fact: string; category: string; supportingQuote: string; createdAt: string }>;
+      }>(['jeenu-memories', activeTenantId], (prev) =>
+        prev ? { memories: prev.memories.filter((m) => m.id !== memoryId) } : prev
+      );
+    },
+    onError: (err: Error) => {
+      errorPulse();
+      showToast({ type: 'error', message: err.message });
+    }
   });
 
   const updateMutation = useMutation({
@@ -117,6 +141,7 @@ export function BotConfigScreen({ navigation }: Props): React.JSX.Element {
 
   const config = configQuery.data;
   const connectedApps = (catalogQuery.data ?? []).filter((app) => app.connected);
+  const memories = memoriesQuery.data?.memories ?? [];
 
   return (
     <ScreenWrapper
@@ -460,6 +485,54 @@ export function BotConfigScreen({ navigation }: Props): React.JSX.Element {
               </View>
             </SettingsGroupCard>
           </View>
+
+          <View>
+            <SettingsSectionLabel label="Saved Business Memory" />
+            <SettingsGroupCard>
+              {memories.length === 0 ? (
+                <View style={styles.emptySkillsWrap}>
+                  <Text style={[styles.emptySkillsSub, { fontSize: rf(12.5) }]}>
+                    Durable preferences and rules you tell Jeenu in chat appear here and never expire after 2 days.
+                  </Text>
+                </View>
+              ) : (
+                memories.map((mem, idx) => (
+                  <React.Fragment key={mem.id}>
+                    {idx > 0 ? <SettingsDivider /> : null}
+                    <View style={styles.appSkillRow}>
+                      <View style={styles.appSkillTextCol}>
+                        <Text
+                          numberOfLines={2}
+                          style={[styles.appSkillName, { fontSize: rf(13.8), color: colors.textPrimary }]}
+                        >
+                          {mem.fact}
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.appSkillStatus, { fontSize: rf(11.5), color: colors.textMuted }]}
+                        >
+                          {mem.category} · &ldquo;{mem.supportingQuote}&rdquo;
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        activeOpacity={0.75}
+                        disabled={deleteMemoryMutation.isPending}
+                        onPress={() => {
+                          lightTap();
+                          deleteMemoryMutation.mutate(mem.id);
+                        }}
+                        style={styles.forgetBtn}
+                        accessibilityRole="button"
+                        accessibilityLabel="Forget memory note"
+                      >
+                        <Trash2 size={16} color="#EF4444" />
+                      </TouchableOpacity>
+                    </View>
+                  </React.Fragment>
+                ))
+              )}
+            </SettingsGroupCard>
+          </View>
         </>
       )}
     </ScreenWrapper>
@@ -514,6 +587,13 @@ const styles = StyleSheet.create({
   },
   retryBtn: {
     marginTop: 6
+  },
+  forgetBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center'
   },
   appSkillRow: {
     minHeight: 60,

@@ -1,10 +1,20 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MessageSquare, Mic, Phone, Send } from 'lucide-react-native';
-import React from 'react';
-import { Linking, Text, TouchableOpacity, View } from 'react-native';
+import {
+  CalendarClock,
+  CheckCircle2,
+  MessageSquare,
+  Phone,
+  Send
+} from 'lucide-react-native';
+import React, { useState } from 'react';
+import { Text, TouchableOpacity, View } from 'react-native';
 import { AppHeader } from '../../components/layout/AppHeader';
 import { ScreenWrapper } from '../../components/layout/ScreenWrapper';
+import {
+  LeadActivityModal,
+  type LeadActivityModalMode
+} from '../../components/leads/LeadActivityModal';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -14,11 +24,18 @@ import { ToggleSwitch } from '../../components/ui/ToggleSwitch';
 import { COLORS } from '../../config/theme';
 import { BOT_BRAND } from '../../config/brand';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
+import { useCallThenLogOutcome } from '../../native/useCallThenLogOutcome';
 import type { AppStackParamList } from '../../navigation/navigationTypes';
 import { leadService } from '../../services/leadService';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
-import type { LeadStatus, UpdateLeadPayload } from '../../types/lead.types';
+import type {
+  LeadStatus,
+  LogLeadActivityPayload,
+  UpdateLeadPayload
+} from '../../types/lead.types';
+import { formatPaiseToInr } from '../../utils/currency';
+import { formatShortDate, formatTimeAgoOrClock } from '../../utils/date';
 import { formatDisplayPhone } from '../../utils/phone';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'LeadDetail'>;
@@ -26,8 +43,9 @@ type Props = NativeStackScreenProps<AppStackParamList, 'LeadDetail'>;
 const STATUS_OPTIONS: LeadStatus[] = [
   'NEW',
   'AI_CHATTING',
-  'HOT',
-  'CONVERTED',
+  'QUALIFIED',
+  'FOLLOW_UP',
+  'WON',
   'LOST'
 ];
 
@@ -36,6 +54,14 @@ export function LeadDetailScreen({ navigation, route }: Props): React.JSX.Elemen
   const queryClient = useQueryClient();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
   const showToast = useToastStore((s) => s.showToast);
+  const [activityModalOpen, setActivityModalOpen] = useState(false);
+  const [activityModalMode, setActivityModalMode] =
+    useState<LeadActivityModalMode>('CALL_LOG');
+
+  const callThenLogOutcome = useCallThenLogOutcome<string>(() => {
+    setActivityModalMode('CALL_LOG');
+    setActivityModalOpen(true);
+  });
 
   const leadQuery = useQuery({
     queryKey: ['lead-detail', activeTenantId, leadId],
@@ -63,6 +89,32 @@ export function LeadDetailScreen({ navigation, route }: Props): React.JSX.Elemen
     onSuccess: () => {
       successPulse();
       showToast({ type: 'success', message: `${BOT_BRAND.name} outreach queued` });
+    },
+    onError: (error: Error) => {
+      errorPulse();
+      showToast({ type: 'error', message: error.message });
+    }
+  });
+
+  const activityMutation = useMutation({
+    mutationFn: (payload: LogLeadActivityPayload) =>
+      leadService.logActivity(leadId, payload),
+    onSuccess: (_updated, payload) => {
+      successPulse();
+      setActivityModalOpen(false);
+      void queryClient.invalidateQueries({
+        queryKey: ['lead-detail', activeTenantId, leadId]
+      });
+      void queryClient.invalidateQueries({ queryKey: ['leads', activeTenantId] });
+      void queryClient.invalidateQueries({ queryKey: ['activities-live', activeTenantId] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-summary', activeTenantId] });
+      showToast({
+        type: 'success',
+        message:
+          payload.outcome === 'CLOSED_WON'
+            ? 'Sale marked as Won!'
+            : 'Call & follow-up updated.'
+      });
     },
     onError: (error: Error) => {
       errorPulse();
@@ -111,6 +163,18 @@ export function LeadDetailScreen({ navigation, route }: Props): React.JSX.Elemen
 
             <View className="flex-row flex-wrap gap-2">
               <Badge label={lead.source.label} tone="neutral" />
+              {lead.dealAmountPaise ? (
+                <Badge
+                  label={`Deal: ${formatPaiseToInr(lead.dealAmountPaise)}`}
+                  tone="success"
+                />
+              ) : null}
+              {lead.nextFollowUpAt ? (
+                <Badge
+                  label={`Next Follow-Up: ${formatShortDate(lead.nextFollowUpAt)}`}
+                  tone="primary"
+                />
+              ) : null}
               {lead.assignedProfile ? (
                 <Badge label={`Assigned: ${lead.assignedProfile.fullName}`} tone="primary" />
               ) : null}
@@ -118,22 +182,30 @@ export function LeadDetailScreen({ navigation, route }: Props): React.JSX.Elemen
 
             <View className="flex-row gap-2.5 border-t border-border pt-3">
               <Button
-                label="Call Customer"
+                label="Call"
                 variant="outline"
                 leftIcon={<Phone size={15} color={COLORS.primary} />}
-                onPress={() => void Linking.openURL(`tel:${lead.contactPhone}`)}
+                onPress={() => callThenLogOutcome(lead.contactPhone, lead.id)}
                 className="flex-1"
               />
               <Button
-                label="Create Voice Bill"
+                label="Follow-Up"
                 variant="secondary"
-                leftIcon={<Mic size={15} color={COLORS.primary} />}
-                onPress={() =>
-                  navigation.navigate('MainTabs', {
-                    screen: 'MoneyTab',
-                    params: { segment: 'billing' }
-                  })
-                }
+                leftIcon={<CalendarClock size={15} color={COLORS.primary} />}
+                onPress={() => {
+                  setActivityModalMode('CALL_LOG');
+                  setActivityModalOpen(true);
+                }}
+                className="flex-1"
+              />
+              <Button
+                label="Won ₹"
+                variant="primary"
+                leftIcon={<CheckCircle2 size={15} color="#FFFFFF" />}
+                onPress={() => {
+                  setActivityModalMode('MARK_WON');
+                  setActivityModalOpen(true);
+                }}
                 className="flex-1"
               />
             </View>
@@ -195,6 +267,39 @@ export function LeadDetailScreen({ navigation, route }: Props): React.JSX.Elemen
             </View>
           </Card>
 
+          {lead.activities && lead.activities.length > 0 ? (
+            <Card className="gap-2.5">
+              <Text className="font-heading text-sm text-ink">
+                Call &amp; Follow-Up Timeline
+              </Text>
+              {lead.activities.slice(0, 8).map((act) => (
+                <View
+                  key={act.id}
+                  className="border-t border-border pt-2"
+                >
+                  <View className="flex-row items-center justify-between">
+                    <Text className="font-sans-semibold text-xs text-ink">
+                      {(act.outcome ?? act.activityType).replace(/_/g, ' ')}
+                    </Text>
+                    <Text className="font-sans text-[11px] text-muted">
+                      {formatTimeAgoOrClock(act.createdAt)}
+                    </Text>
+                  </View>
+                  {act.dealAmountPaise ? (
+                    <Text className="mt-0.5 font-sans-semibold text-xs text-green-600">
+                      Deal Value: {formatPaiseToInr(act.dealAmountPaise)}
+                    </Text>
+                  ) : null}
+                  {act.notes ? (
+                    <Text className="mt-0.5 font-sans text-xs text-secondary">
+                      {act.notes}
+                    </Text>
+                  ) : null}
+                </View>
+              ))}
+            </Card>
+          ) : null}
+
           <View className="gap-2.5">
             {lead.conversation ? (
               <Button
@@ -220,6 +325,15 @@ export function LeadDetailScreen({ navigation, route }: Props): React.JSX.Elemen
               />
             )}
           </View>
+
+          <LeadActivityModal
+            visible={activityModalOpen}
+            lead={lead}
+            initialMode={activityModalMode}
+            submitting={activityMutation.isPending}
+            onClose={() => setActivityModalOpen(false)}
+            onSubmit={(payload) => activityMutation.mutate(payload)}
+          />
         </>
       )}
     </ScreenWrapper>

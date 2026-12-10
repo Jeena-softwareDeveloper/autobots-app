@@ -7,7 +7,7 @@ import {
   useRoute
 } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link2 } from 'lucide-react-native';
+import { Landmark, Link2 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -23,6 +23,7 @@ import {
 import { AppBrandLogo } from '../../components/apps/AppBrandLogo';
 import { AppHeader } from '../../components/layout/AppHeader';
 import { ScreenWrapper } from '../../components/layout/ScreenWrapper';
+import { UpiSetupModal } from '../../components/settings/UpiSetupModal';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { HeaderRefreshButton } from '../../components/ui/HeaderRefreshButton';
@@ -32,6 +33,7 @@ import { SearchInput } from '../../components/ui/SearchInput';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import { launchOAuthFlow } from '../../native/oauthBrowser';
 import { integrationsService } from '../../services/integrationsService';
+import { tenantService } from '../../services/tenantService';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
 import { useResponsiveScale } from '../../theme/responsive';
@@ -42,7 +44,10 @@ import type {
   IntegrationCatalogItem,
   IntegrationCategory
 } from '../../types/integrations.types';
-import { buildSuggestedAppsForBusiness } from '../../utils/appSuggestions';
+import {
+  buildSuggestedAppsForBusiness,
+  ESSENTIAL_SMB_APP_KEYS
+} from '../../utils/appSuggestions';
 
 type FilterChipKey =
   | 'SUGGESTIONS'
@@ -64,14 +69,15 @@ export interface AppsScreenProps {
   embedded?: boolean;
 }
 
+const CORE_V1_APP_KEYS: ReadonlySet<string> = new Set(['meta_ads', 'whatsapp']);
+
+function isPrimaryV1App(item: IntegrationCatalogItem): boolean {
+  return CORE_V1_APP_KEYS.has(item.appKey) || item.connected;
+}
+
 const FILTER_CHIPS: Array<{ key: FilterChipKey; label: string }> = [
-  { key: 'SUGGESTIONS', label: 'Suggestions' },
-  { key: 'CONNECTED', label: 'Connected' },
-  { key: 'ALL', label: 'All' },
-  { key: 'META_SOCIAL', label: 'Meta & Social' },
-  { key: 'MESSAGING', label: 'Messaging' },
-  { key: 'GOOGLE', label: 'Google Workspace' },
-  { key: 'COMMERCE_CRM', label: 'Commerce & CRM' }
+  { key: 'SUGGESTIONS', label: 'v1 Growth Stack' },
+  { key: 'CONNECTED', label: 'Connected' }
 ];
 
 function matchesFilterChip(category: IntegrationCategory, chip: FilterChipKey): boolean {
@@ -171,6 +177,8 @@ export function AppsScreen({
   const [apiModalApp, setApiModalApp] = useState<IntegrationCatalogItem | null>(null);
   const [apiFieldValues, setApiFieldValues] = useState<Record<string, string>>({});
   const [apiFieldError, setApiFieldError] = useState<string | null>(null);
+  const [upiModalVisible, setUpiModalVisible] = useState(false);
+  const [showSecondaryApps, setShowSecondaryApps] = useState(false);
 
   const pendingOAuthReturnRef = useRef(false);
   const handledAutoFocusRef = useRef<string | null>(null);
@@ -179,6 +187,13 @@ export function AppsScreen({
     queryKey: ['integrations-catalog', activeTenantId],
     queryFn: () => integrationsService.listCatalog(),
     enabled: Boolean(activeTenantId)
+  });
+
+  const upiQuery = useQuery({
+    queryKey: ['upi-config', activeTenantId],
+    queryFn: () => tenantService.getUpiConfig(),
+    enabled: Boolean(activeTenantId),
+    staleTime: 20000
   });
 
   const invalidateIntegrationQueries = useCallback(async () => {
@@ -221,19 +236,21 @@ export function AppsScreen({
   const apps = useMemo(
     () =>
       (catalogQuery.data ?? []).filter(
-        (item) => item.connected || (item.isEnabled && item.hasPlatformCredentials)
+        (item) =>
+          item.connected ||
+          (item.isEnabled && (item.hasPlatformCredentials || item.authType !== 'OAUTH2'))
       ),
     [catalogQuery.data]
   );
   const businessApps = useMemo(() => {
-    const suggestedOnly = apps.filter(
+    const essentialOnly = apps.filter(
       (item) =>
         item.connected ||
-        item.isSuggested ||
+        ESSENTIAL_SMB_APP_KEYS.has(item.appKey) ||
         (focusAppKey ? item.appKey === focusAppKey : false)
     );
-    if (suggestedOnly.length > 0) {
-      return suggestedOnly;
+    if (essentialOnly.length > 0) {
+      return essentialOnly;
     }
     return apps.slice(0, 12);
   }, [apps, focusAppKey]);
@@ -486,6 +503,26 @@ export function AppsScreen({
     [activeTenant, businessApps]
   );
 
+  const growthStackApps = useMemo(() => {
+    const seen = new Set<string>();
+    const merged: IntegrationCatalogItem[] = [];
+    const pushUnique = (item: IntegrationCatalogItem) => {
+      if (!seen.has(item.appKey)) {
+        seen.add(item.appKey);
+        merged.push(item);
+      }
+    };
+    businessApps.filter((item) => CORE_V1_APP_KEYS.has(item.appKey)).forEach(pushUnique);
+    businessApps.filter((item) => item.connected).forEach(pushUnique);
+    suggestedApps.forEach(pushUnique);
+    return merged;
+  }, [businessApps, suggestedApps]);
+
+  const hiddenSecondaryCount = useMemo(
+    () => growthStackApps.filter((item) => !isPrimaryV1App(item)).length,
+    [growthStackApps]
+  );
+
   const filteredApps = useMemo(() => {
     const trimmedSearch = searchQuery.trim();
     let baseList: IntegrationCatalogItem[];
@@ -501,31 +538,25 @@ export function AppsScreen({
     } else if (selectedChip === 'CONNECTED') {
       baseList = businessApps.filter((item) => item.connected);
     } else if (selectedChip === 'SUGGESTIONS') {
-      const seen = new Set<string>();
-      const merged: IntegrationCatalogItem[] = [];
-      for (const item of businessApps) {
-        if (item.connected && !seen.has(item.appKey)) {
-          seen.add(item.appKey);
-          merged.push(item);
-        }
-      }
-      for (const item of suggestedApps) {
-        if (!seen.has(item.appKey)) {
-          seen.add(item.appKey);
-          merged.push(item);
-        }
-      }
-      baseList = merged;
+      baseList =
+        showSecondaryApps || (focusAppKey && !CORE_V1_APP_KEYS.has(focusAppKey))
+          ? growthStackApps
+          : growthStackApps.filter(isPrimaryV1App);
     } else if (selectedChip === 'ALL') {
       baseList = businessApps;
     } else {
       baseList = businessApps.filter((item) => matchesFilterChip(item.category, selectedChip));
     }
 
+    const coreRank = (k: string) => (k === 'meta_ads' ? 0 : k === 'whatsapp' ? 1 : 2);
     return [...baseList].sort((a, b) => {
       if (focusAppKey) {
         if (a.appKey === focusAppKey) return -1;
         if (b.appKey === focusAppKey) return 1;
+      }
+      const cDiff = coreRank(a.appKey) - coreRank(b.appKey);
+      if (cDiff !== 0) {
+        return cDiff;
       }
       if (a.connected !== b.connected) {
         return a.connected ? -1 : 1;
@@ -538,7 +569,7 @@ export function AppsScreen({
       }
       return 0;
     });
-  }, [apps, businessApps, focusAppKey, searchQuery, selectedChip, suggestedApps]);
+  }, [apps, businessApps, focusAppKey, growthStackApps, searchQuery, selectedChip, showSecondaryApps]);
 
   const suggestionBusinessLabel = useMemo(() => {
     const category = activeTenant?.businessCategory?.trim();
@@ -615,7 +646,7 @@ export function AppsScreen({
             onChangeText={setSearchQuery}
             onDebouncedChange={setSearchQuery}
             debounceMs={150}
-            placeholder="Search apps (Meta, WhatsApp, Sheets...)"
+            placeholder="Search Meta Ads or WhatsApp..."
           />
         </View>
 
@@ -704,19 +735,167 @@ export function AppsScreen({
           keyExtractor={(item) => item.appKey}
           contentContainerStyle={styles.listContent}
           ListHeaderComponent={
-            selectedChip === 'SUGGESTIONS' &&
-              !searchQuery.trim() &&
-              filteredApps.length > 0 ? (
-              <Text
+            !searchQuery.trim() &&
+              (selectedChip === 'SUGGESTIONS' || selectedChip === 'CONNECTED') ? (
+              <View style={styles.headerBlock}>
+                <View
+                  style={[
+                    styles.appCard,
+                    !isDark && CARD_ELEVATION,
+                    {
+                      backgroundColor: cardBg,
+                      borderColor: upiQuery.data?.isConfigured ? '#16A34A' : subtleBorder,
+                      borderWidth: 1
+                    }
+                  ]}
+                >
+                  <View style={styles.appRow}>
+                    <View
+                      style={[
+                        styles.upiIconBox,
+                        { backgroundColor: isDark ? '#172554' : '#EFF6FF' }
+                      ]}
+                    >
+                      <Landmark size={20} strokeWidth={2.1} color="#0052CC" />
+                    </View>
+                    <View style={styles.appTitleCol}>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.appTitle,
+                          { fontSize: rf(15.5), color: colors.textPrimary }
+                        ]}
+                      >
+                        UPI ID &amp; Bank Account
+                      </Text>
+                      {upiQuery.data?.isConfigured ? (
+                        <View
+                          style={[
+                            styles.connectedBadge,
+                            { backgroundColor: isDark ? '#14532D' : '#DCFCE7' }
+                          ]}
+                        >
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.connectedBadgeText,
+                              {
+                                fontSize: rf(11),
+                                color: isDark ? '#86EFAC' : '#15803D'
+                              }
+                            ]}
+                          >
+                            {[
+                              upiQuery.data.upiId,
+                              upiQuery.data.bankName
+                                ? `${upiQuery.data.bankName}${upiQuery.data.bankAccountNumber ? ` ••••${upiQuery.data.bankAccountNumber.slice(-4)}` : ''}`
+                                : null
+                            ]
+                              .filter(Boolean)
+                              .join(' · ') || 'Configured'}
+                          </Text>
+                        </View>
+                      ) : (
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.upiHintText,
+                            { fontSize: rf(11.8), color: colors.textSecondary }
+                          ]}
+                        >
+                          Receive direct UPI &amp; bank payments from bills
+                        </Text>
+                      )}
+                    </View>
+                    <Button
+                      label={upiQuery.data?.isConfigured ? 'Edit' : 'Add'}
+                      variant={upiQuery.data?.isConfigured ? 'outline' : 'primary'}
+                      onPress={() => {
+                        lightTap();
+                        setUpiModalVisible(true);
+                      }}
+                      style={styles.cardActionButton}
+                    />
+                  </View>
+                </View>
+
+                {selectedChip === 'SUGGESTIONS' && filteredApps.length > 0 ? (
+                  <Text
+                    style={[
+                      styles.suggestionsCaption,
+                      { fontSize: rf(12), color: colors.textSecondary }
+                    ]}
+                  >
+                    {connectedCount > 0
+                      ? `${connectedCount} connected first • Core v1.0 Growth Stack for ${suggestionBusinessLabel}`
+                      : `Core v1.0 Growth Stack for ${suggestionBusinessLabel}`}
+                  </Text>
+                ) : null}
+              </View>
+            ) : undefined
+          }
+          ListFooterComponent={
+            selectedChip === 'SUGGESTIONS' && !searchQuery.trim() ? (
+              <TouchableOpacity
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showSecondaryApps }}
+                onPress={() => {
+                  lightTap();
+                  setShowSecondaryApps((prev) => !prev);
+                }}
                 style={[
-                  styles.suggestionsCaption,
-                  { fontSize: rf(12), color: colors.textSecondary }
+                  styles.v2Card,
+                  {
+                    backgroundColor: isDark ? '#18181B' : '#F8FAFC',
+                    borderColor: subtleBorder
+                  }
                 ]}
               >
-                {connectedCount > 0
-                  ? `${connectedCount} connected first • Recommended for ${suggestionBusinessLabel}`
-                  : `Recommended apps for ${suggestionBusinessLabel}`}
-              </Text>
+                <View style={styles.v2HeaderRow}>
+                  <Text
+                    style={[
+                      styles.v2Title,
+                      { fontSize: rf(14), color: colors.textPrimary }
+                    ]}
+                  >
+                    More Integrations (v2)
+                  </Text>
+                  <View
+                    style={[
+                      styles.v2Badge,
+                      {
+                        backgroundColor: isDark ? '#1E293B' : '#EFF6FF',
+                        borderColor: isDark ? '#334155' : '#BFDBFE'
+                      }
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.v2BadgeText,
+                        {
+                          fontSize: rf(10.5),
+                          color: isDark ? '#93C5FD' : '#1D4ED8'
+                        }
+                      ]}
+                    >
+                      {showSecondaryApps
+                        ? 'Hide'
+                        : hiddenSecondaryCount > 0
+                          ? `Show ${hiddenSecondaryCount}`
+                          : 'Coming in v2'}
+                    </Text>
+                  </View>
+                </View>
+                <Text
+                  style={[
+                    styles.v2Subtitle,
+                    { fontSize: rf(12), color: colors.textSecondary }
+                  ]}
+                >
+                  v1.0 is focused on Meta Ads, WhatsApp Business &amp; UPI sales closing. Google Workspace, Razorpay, Shopify, Zoho CRM &amp; 770+ secondary apps roll out fully in v2.
+                </Text>
+              </TouchableOpacity>
             ) : undefined
           }
           ListEmptyComponent={
@@ -764,40 +943,56 @@ export function AppsScreen({
                     isDark={isDark}
                   />
 
-                  <View style={styles.appTitleCol}>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.appTitle,
-                        { fontSize: rf(15.5), color: colors.textPrimary }
-                      ]}
-                    >
-                      {item.displayName}
-                    </Text>
-                    {item.connected ? (
-                      <View
+                    <View style={styles.appTitleCol}>
+                      <Text
+                        numberOfLines={1}
                         style={[
-                          styles.connectedBadge,
-                          {
-                            backgroundColor: isDark ? '#14532D' : '#DCFCE7'
-                          }
+                          styles.appTitle,
+                          { fontSize: rf(15.5), color: colors.textPrimary }
                         ]}
                       >
-                        <Text
-                          numberOfLines={1}
+                        {item.displayName}
+                      </Text>
+                      {item.connected ? (
+                        <View
                           style={[
-                            styles.connectedBadgeText,
+                            styles.connectedBadge,
                             {
-                              fontSize: rf(11),
-                              color: isDark ? '#86EFAC' : '#15803D'
+                              backgroundColor: isDark ? '#14532D' : '#DCFCE7'
                             }
                           ]}
                         >
-                          {item.accountLabel ? `Connected • ${item.accountLabel}` : 'Connected'}
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.connectedBadgeText,
+                              {
+                                fontSize: rf(11),
+                                color: isDark ? '#86EFAC' : '#15803D'
+                              }
+                            ]}
+                          >
+                            {item.accountLabel ? `Connected • ${item.accountLabel}` : 'Connected'}
+                          </Text>
+                        </View>
+                      ) : (
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.upiHintText,
+                            { fontSize: rf(11.5), color: colors.textSecondary }
+                          ]}
+                        >
+                          {item.appKey === 'meta_ads'
+                            ? 'Capture instant ad leads into Jeenu CRM'
+                            : item.appKey === 'whatsapp'
+                              ? 'AI qualification & auto follow-up to sale'
+                              : ESSENTIAL_SMB_APP_KEYS.has(item.appKey)
+                                ? 'Primary v1.0 Growth Stack'
+                                : 'Secondary integration · More coming in v2'}
                         </Text>
-                      </View>
-                    ) : null}
-                  </View>
+                      )}
+                    </View>
 
                   {item.connected ? (
                     <Button
@@ -824,6 +1019,17 @@ export function AppsScreen({
           }}
         />
       )}
+
+      <UpiSetupModal
+        visible={upiModalVisible}
+        initialUpiId={upiQuery.data?.upiId}
+        initialPayeeName={upiQuery.data?.upiPayeeName}
+        initialBankName={upiQuery.data?.bankName}
+        initialBankAccountHolder={upiQuery.data?.bankAccountHolder}
+        initialBankAccountNumber={upiQuery.data?.bankAccountNumber}
+        initialBankIfscCode={upiQuery.data?.bankIfscCode}
+        onClose={() => setUpiModalVisible(false)}
+      />
 
       <ModalSheet
         visible={Boolean(apiModalApp)}
@@ -955,6 +1161,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
     marginBottom: 2
   },
+  headerBlock: {
+    gap: 10
+  },
+  upiIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  upiHintText: {
+    fontFamily: FONT_FAMILY.regular
+  },
   appCard: {
     borderRadius: 16,
     paddingHorizontal: 14,
@@ -1004,5 +1223,35 @@ const styles = StyleSheet.create({
   },
   modalBtnHalf: {
     flex: 1
+  },
+  v2Card: {
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    gap: 6,
+    marginTop: 4
+  },
+  v2HeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8
+  },
+  v2Title: {
+    fontFamily: FONT_FAMILY.semibold
+  },
+  v2Badge: {
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 3
+  },
+  v2BadgeText: {
+    fontFamily: FONT_FAMILY.semibold
+  },
+  v2Subtitle: {
+    fontFamily: FONT_FAMILY.regular,
+    lineHeight: 17
   }
 });

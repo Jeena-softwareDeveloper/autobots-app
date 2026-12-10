@@ -10,6 +10,7 @@ import { MessageSquare, Send, Users, X } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
   FlatList,
+  Linking,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -18,6 +19,10 @@ import {
 import { AppHeader } from '../../components/layout/AppHeader';
 import { SafeBottomContainer } from '../../components/layout/SafeBottomContainer';
 import { ScreenWrapper } from '../../components/layout/ScreenWrapper';
+import {
+  LeadActivityModal,
+  type LeadActivityModalMode
+} from '../../components/leads/LeadActivityModal';
 import { LeadCard } from '../../components/leads/LeadCard';
 import {
   LeadFilterBar,
@@ -30,6 +35,7 @@ import { Loader } from '../../components/ui/Loader';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { BOT_BRAND } from '../../config/brand';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
+import { useCallThenLogOutcome } from '../../native/useCallThenLogOutcome';
 import type { AppStackParamList } from '../../navigation/navigationTypes';
 import { leadService } from '../../services/leadService';
 import { tenantService } from '../../services/tenantService';
@@ -38,6 +44,7 @@ import { useToastStore } from '../../store/toastStore';
 import { useResponsiveScale } from '../../theme/responsive';
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
+import type { Lead, LogLeadActivityPayload } from '../../types/lead.types';
 
 export interface LeadsRadarScreenProps {
   embedded?: boolean;
@@ -58,8 +65,16 @@ export function LeadsRadarScreen({
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
   const [activeOutreachLeadId, setActiveOutreachLeadId] = useState<string | null>(null);
+  const [activityModalLead, setActivityModalLead] = useState<Lead | null>(null);
+  const [activityModalMode, setActivityModalMode] =
+    useState<LeadActivityModalMode>('CALL_LOG');
 
   const selectionMode = selectedLeadIds.length > 0;
+
+  const callThenLogOutcome = useCallThenLogOutcome<Lead>((lead) => {
+    setActivityModalMode('CALL_LOG');
+    setActivityModalLead(lead);
+  });
 
   const whatsappStatusQuery = useQuery({
     queryKey: ['whatsapp-status', activeTenantId],
@@ -108,6 +123,55 @@ export function LeadsRadarScreen({
       showToast({ type: 'error', message: error.message });
     }
   });
+
+  const activityMutation = useMutation({
+    mutationFn: ({
+      leadId,
+      payload
+    }: {
+      leadId: string;
+      payload: LogLeadActivityPayload;
+    }) => leadService.logActivity(leadId, payload),
+    onSuccess: (_updated, vars) => {
+      successPulse();
+      setActivityModalLead(null);
+      void queryClient.invalidateQueries({ queryKey: ['leads', activeTenantId] });
+      void queryClient.invalidateQueries({ queryKey: ['activities-live', activeTenantId] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-summary', activeTenantId] });
+      showToast({
+        type: 'success',
+        message:
+          vars.payload.outcome === 'CLOSED_WON'
+            ? 'Sale marked as Won! Follow-ups stopped.'
+            : 'Lead activity updated.'
+      });
+    },
+    onError: (error: Error) => {
+      errorPulse();
+      showToast({ type: 'error', message: error.message });
+    }
+  });
+
+  const handleOpenWhatsApp = (lead: Lead): void => {
+    if (lead.conversation?.id) {
+      navigation.navigate('ChatDetail', {
+        conversationId: lead.conversation.id,
+        contactName: lead.contactName,
+        contactPhone: lead.contactPhone,
+        leadStatus: lead.status
+      });
+      return;
+    }
+    if (whatsappConnected) {
+      setActiveOutreachLeadId(lead.id);
+      outreachMutation.mutate([lead.id]);
+      return;
+    }
+    const digits = lead.contactPhone.replace(/\D/g, '');
+    if (digits) {
+      void Linking.openURL(`https://wa.me/${digits}`);
+    }
+  };
 
   const toggleSelectLead = (leadId: string): void => {
     lightTap();
@@ -218,6 +282,16 @@ export function LeadsRadarScreen({
                 setActiveOutreachLeadId(item.id);
                 outreachMutation.mutate([item.id]);
               }}
+              onPressWhatsApp={() => handleOpenWhatsApp(item)}
+              onPressCall={() => callThenLogOutcome(item.contactPhone, item)}
+              onPressLogCall={() => {
+                setActivityModalMode('CALL_LOG');
+                setActivityModalLead(item);
+              }}
+              onPressMarkWon={() => {
+                setActivityModalMode('MARK_WON');
+                setActivityModalLead(item);
+              }}
             />
           )}
           ListEmptyComponent={
@@ -262,6 +336,18 @@ export function LeadsRadarScreen({
           </View>
         </SafeBottomContainer>
       ) : null}
+
+      <LeadActivityModal
+        visible={Boolean(activityModalLead)}
+        lead={activityModalLead}
+        initialMode={activityModalMode}
+        submitting={activityMutation.isPending}
+        onClose={() => setActivityModalLead(null)}
+        onSubmit={(payload) => {
+          if (!activityModalLead) return;
+          activityMutation.mutate({ leadId: activityModalLead.id, payload });
+        }}
+      />
 
       {!embedded ? (
         <WorkspaceSwitcherSheet

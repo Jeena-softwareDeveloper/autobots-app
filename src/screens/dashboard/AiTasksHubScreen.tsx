@@ -359,6 +359,7 @@ export function AiTasksHubScreen({ navigation }: Props): React.JSX.Element {
 
     return items.map((exec) => {
       const isOk = exec.status === 'EXECUTED';
+      const isUncertain = exec.status === 'UNCERTAIN';
       return (
         <TouchableOpacity
           key={exec.id}
@@ -411,9 +412,13 @@ export function AiTasksHubScreen({ navigation }: Props): React.JSX.Element {
                     ? isDark
                       ? '#052E16'
                       : '#DCFCE7'
-                    : isDark
-                      ? '#450A0A'
-                      : '#FEE2E2'
+                    : isUncertain
+                      ? isDark
+                        ? '#451A03'
+                        : '#FEF3C7'
+                      : isDark
+                        ? '#450A0A'
+                        : '#FEE2E2'
                 }
               ]}
             >
@@ -425,13 +430,17 @@ export function AiTasksHubScreen({ navigation }: Props): React.JSX.Element {
                       ? isDark
                         ? '#4ADE80'
                         : '#15803D'
-                      : isDark
-                        ? '#FCA5A5'
-                        : '#DC2626'
+                      : isUncertain
+                        ? isDark
+                          ? '#FCD34D'
+                          : '#B45309'
+                        : isDark
+                          ? '#FCA5A5'
+                          : '#DC2626'
                   }
                 ]}
               >
-                {exec.status}
+                {isUncertain ? 'VERIFY' : exec.status}
               </Text>
             </View>
           </View>

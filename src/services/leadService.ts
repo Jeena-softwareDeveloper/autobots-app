@@ -7,6 +7,7 @@ import type {
   DiscoverLeadsResponse,
   Lead,
   ListLeadsParams,
+  LogLeadActivityPayload,
   UpdateLeadPayload
 } from '../types/lead.types';
 import { apiClient } from './apiClient';
@@ -50,6 +51,14 @@ export const leadService = {
   async updateLead(leadId: string, payload: UpdateLeadPayload): Promise<Lead> {
     const response = await apiClient.patch<ApiSuccessResponse<Lead>>(
       `/leads/${encodeURIComponent(leadId)}`,
+      payload
+    );
+    return response.data.data;
+  },
+
+  async logActivity(leadId: string, payload: LogLeadActivityPayload): Promise<Lead> {
+    const response = await apiClient.post<ApiSuccessResponse<Lead>>(
+      `/leads/${encodeURIComponent(leadId)}/activity`,
       payload
     );
     return response.data.data;

@@ -1,9 +1,18 @@
 import type { IntegrationCatalogItem } from '../types/integrations.types';
 
 /**
- * Return AI-suggested integrations stored in the backend database (`TenantAiProfile`)
- * for the active tenant workspace, ordered by AI relevance rank.
+ * Primary v1.0 Growth Stack focused on Meta Ads -> WhatsApp Lead Qualification -> Sale.
+ * Secondary 770+ integrations are reserved behind the "More coming in v2" teaser.
  */
+export const CORE_V1_APP_KEYS = new Set<string>([
+  'meta_ads',
+  'whatsapp'
+]);
+
+export const ESSENTIAL_SMB_APP_KEYS = CORE_V1_APP_KEYS;
+
+const CORE_ORDER = ['meta_ads', 'whatsapp'];
+
 export function buildSuggestedAppsForBusiness(
   catalog: IntegrationCatalogItem[],
   _business?: {
@@ -12,15 +21,21 @@ export function buildSuggestedAppsForBusiness(
     businessName?: string | null;
   } | null
 ): IntegrationCatalogItem[] {
-  const aiSuggested = catalog
-    .filter((item) => Boolean(item.isSuggested))
-    .sort((a, b) => (a.suggestionRank ?? 999) - (b.suggestionRank ?? 999));
+  const core = catalog
+    .filter((item) => item.connected || CORE_V1_APP_KEYS.has(item.appKey))
+    .sort((a, b) => {
+      if (a.connected !== b.connected) {
+        return a.connected ? -1 : 1;
+      }
+      const idxA = CORE_ORDER.indexOf(a.appKey);
+      const idxB = CORE_ORDER.indexOf(b.appKey);
+      const rankA = idxA >= 0 ? idxA : 999;
+      const rankB = idxB >= 0 ? idxB : 999;
+      if (rankA !== rankB) {
+        return rankA - rankB;
+      }
+      return (a.suggestionRank ?? 999) - (b.suggestionRank ?? 999);
+    });
 
-  if (aiSuggested.length > 0) {
-    return aiSuggested;
-  }
-
-  return catalog
-    .filter((item) => item.connected || (item.isEnabled && item.hasPlatformCredentials))
-    .slice(0, 12);
+  return core;
 }

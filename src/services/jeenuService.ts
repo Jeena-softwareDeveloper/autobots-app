@@ -89,6 +89,36 @@ export const jeenuService = {
     return response.data.data;
   },
 
+  async listMemories(): Promise<{
+    memories: Array<{
+      id: string;
+      fact: string;
+      category: string;
+      supportingQuote: string;
+      createdAt: string;
+    }>;
+  }> {
+    const response = await apiClient.get<
+      ApiSuccessResponse<{
+        memories: Array<{
+          id: string;
+          fact: string;
+          category: string;
+          supportingQuote: string;
+          createdAt: string;
+        }>;
+      }>
+    >('/jeenu/memories');
+    return response.data.data;
+  },
+
+  async deleteMemory(memoryId: string): Promise<{ deleted: boolean }> {
+    const response = await apiClient.delete<ApiSuccessResponse<{ deleted: boolean }>>(
+      `/jeenu/memories/${memoryId}`
+    );
+    return response.data.data;
+  },
+
   async toggleAutomationRule(
     ruleId: string,
     isActive: boolean

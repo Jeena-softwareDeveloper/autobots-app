@@ -1,4 +1,36 @@
-export type LeadStatus = 'NEW' | 'AI_CHATTING' | 'HOT' | 'CONVERTED' | 'LOST';
+export type LeadStatus =
+  | 'NEW'
+  | 'AI_CHATTING'
+  | 'HOT'
+  | 'QUALIFIED'
+  | 'FOLLOW_UP'
+  | 'CONVERTED'
+  | 'WON'
+  | 'LOST';
+
+export type LeadCallOutcome =
+  | 'ANSWERED_INTERESTED'
+  | 'CALL_BACK_LATER'
+  | 'NO_ANSWER'
+  | 'CLOSED_WON'
+  | 'CLOSED_LOST';
+
+export interface LeadActivity {
+  id: string;
+  activityType: string;
+  outcome: string | null;
+  notes: string | null;
+  dealAmountPaise: string | null;
+  nextFollowUpAt: string | null;
+  createdAt: string;
+}
+
+export interface LogLeadActivityPayload {
+  outcome: LeadCallOutcome;
+  notes?: string;
+  nextFollowUpAt?: string;
+  dealAmount?: number;
+}
 
 export type LeadSourceCode =
   | 'meta_ad'
@@ -19,12 +51,19 @@ export interface Lead {
   contactPhone: string;
   companyName: string | null;
   city: string | null;
+  campaignId?: string | null;
   status: LeadStatus;
   aiAutoReply: boolean;
   aiSummary: string | null;
+  lastOutcome?: string | null;
+  nextFollowUpAt?: string | null;
+  dealAmountPaise?: string | null;
+  closedAt?: string | null;
+  pendingFollowUpsCount?: number;
   lastContactedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  activities?: LeadActivity[];
   source: {
     code: string;
     label: string;
