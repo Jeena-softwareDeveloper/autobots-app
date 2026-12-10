@@ -78,16 +78,26 @@ function normalizeAxiosError(error: AxiosError<ApiErrorResponse>): ApiClientErro
   const isTimeout =
     statusCode === 0 &&
     (error.code === 'ECONNABORTED' || /timeout/i.test(error.message));
+  // Proxy errors carry an HTML body, not our JSON error, so give them a readable message.
+  const isGatewayError = !serverError && (statusCode === 502 || statusCode === 503 || statusCode === 504);
   const code =
     serverError?.code ??
-    (isTimeout ? 'TIMEOUT_ERROR' : statusCode === 0 ? 'NETWORK_ERROR' : 'HTTP_ERROR');
+    (isTimeout
+      ? 'TIMEOUT_ERROR'
+      : isGatewayError
+        ? 'GATEWAY_ERROR'
+        : statusCode === 0
+          ? 'NETWORK_ERROR'
+          : 'HTTP_ERROR');
   const message =
     serverError?.message ??
     (isTimeout
       ? 'Server took too long to respond. Please try again.'
-      : statusCode === 0
-        ? 'Unable to connect to server. Please check your internet connection.'
-        : error.message);
+      : isGatewayError
+        ? 'Jeenu is busy or restarting right now. Please try again in a moment.'
+        : statusCode === 0
+          ? 'Unable to connect to server. Please check your internet connection.'
+          : error.message);
 
   return new ApiClientError(statusCode, code, message, serverError?.details);
 }

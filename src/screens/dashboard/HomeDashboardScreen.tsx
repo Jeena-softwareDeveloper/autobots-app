@@ -5,7 +5,6 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDown,
-  ArrowUp,
   FileSpreadsheet,
   Receipt,
   X
@@ -77,7 +76,7 @@ type Props = CompositeScreenProps<
 >;
 
 const CHAT_RETENTION_MS = 2 * 24 * 60 * 60 * 1000;
-/** How far (px) the chat must be from the top/bottom before the jump arrows appear. */
+/** How far (px) above the latest message the chat must be before the jump-down arrow appears. */
 const SCROLL_ARROW_THRESHOLD = 240;
 interface ChatMessage {
   id: string;
@@ -245,7 +244,7 @@ function mapUiWidgetToSkillCard(uiWidget?: JeenuUiWidget | null): SkillCardData 
 export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   const queryClient = useQueryClient();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const [scrollArrows, setScrollArrows] = useState({ up: false, down: false });
+  const [showScrollDown, setShowScrollDown] = useState(false);
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
   const activeTenant = useTenantStore((s) => s.activeTenant);
   const profile = useAuthStore((s) => s.profile);
@@ -433,11 +432,8 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     if (contentOffset.y <= 48 && hasMoreHistory && !loadingOlderRef.current) {
       void loadOlderMessages();
     }
-    const canGoUp = contentOffset.y > SCROLL_ARROW_THRESHOLD;
-    const canGoDown =
-      contentSize.height - layoutMeasurement.height - contentOffset.y > SCROLL_ARROW_THRESHOLD;
-    setScrollArrows((prev) =>
-      prev.up === canGoUp && prev.down === canGoDown ? prev : { up: canGoUp, down: canGoDown }
+    setShowScrollDown(
+      contentSize.height - layoutMeasurement.height - contentOffset.y > SCROLL_ARROW_THRESHOLD
     );
   };
 
@@ -1455,43 +1451,22 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                 )}
               </ScrollView>
 
-              {messages.length > 0 && (scrollArrows.up || scrollArrows.down) ? (
-                <View style={styles.scrollArrows} pointerEvents="box-none">
-                  {scrollArrows.up ? (
-                    <TouchableOpacity
-                      activeOpacity={0.8}
-                      onPress={() => {
-                        lightTap();
-                        scrollRef.current?.scrollTo({ y: 0, animated: true });
-                      }}
-                      style={[
-                        styles.scrollArrowBtn,
-                        { backgroundColor: colors.surface, borderColor: colors.border }
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel="Scroll to top"
-                    >
-                      <ArrowUp size={18} strokeWidth={2.2} color={colors.textPrimary} />
-                    </TouchableOpacity>
-                  ) : null}
-                  {scrollArrows.down ? (
-                    <TouchableOpacity
-                      activeOpacity={0.8}
-                      onPress={() => {
-                        lightTap();
-                        scrollRef.current?.scrollToEnd({ animated: true });
-                      }}
-                      style={[
-                        styles.scrollArrowBtn,
-                        { backgroundColor: colors.surface, borderColor: colors.border }
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityLabel="Scroll to latest message"
-                    >
-                      <ArrowDown size={18} strokeWidth={2.2} color={colors.textPrimary} />
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
+              {messages.length > 0 && showScrollDown ? (
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    lightTap();
+                    scrollRef.current?.scrollToEnd({ animated: true });
+                  }}
+                  style={[
+                    styles.scrollArrowBtn,
+                    { backgroundColor: colors.surface, borderColor: colors.border }
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Scroll to latest message"
+                >
+                  <ArrowDown size={18} strokeWidth={2.2} color={colors.textPrimary} />
+                </TouchableOpacity>
               ) : null}
             </View>
 
@@ -1893,13 +1868,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10
   },
-  scrollArrows: {
+  scrollArrowBtn: {
     position: 'absolute',
     right: 14,
     bottom: 12,
-    gap: 8
-  },
-  scrollArrowBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
