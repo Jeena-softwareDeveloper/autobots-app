@@ -51,6 +51,7 @@ export type AppStackParamList = {
     logoUrl?: string | null;
   };
   AiTasksHub: undefined;
+  WorkflowDetail: { workflowId: string; name?: string };
   SubscriptionPlans:
     | {
         orderId?: string;

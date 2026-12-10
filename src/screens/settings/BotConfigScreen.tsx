@@ -19,6 +19,7 @@ import type { AppStackParamList } from '../../navigation/navigationTypes';
 import { integrationsService } from '../../services/integrationsService';
 import { jeenuService } from '../../services/jeenuService';
 import { tenantService } from '../../services/tenantService';
+import { autopilotService } from '../../services/workflowService';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
 import { useResponsiveScale } from '../../theme/responsive';
@@ -60,6 +61,24 @@ export function BotConfigScreen({ navigation }: Props): React.JSX.Element {
     queryFn: () => jeenuService.listMemories(),
     enabled: Boolean(activeTenantId),
     staleTime: 30000
+  });
+
+  const autopilotQuery = useQuery({
+    queryKey: ['autopilot-settings', activeTenantId],
+    queryFn: () => autopilotService.getSettings(),
+    enabled: Boolean(activeTenantId)
+  });
+
+  const autopilotMutation = useMutation({
+    mutationFn: (enabled: boolean) => autopilotService.updateSettings(enabled),
+    onSuccess: (updated) => {
+      successPulse();
+      queryClient.setQueryData(['autopilot-settings', activeTenantId], updated);
+    },
+    onError: () => {
+      errorPulse();
+      showToast({ type: 'error', message: 'Could not update Autopilot. Try again.' });
+    }
   });
 
   const deleteMemoryMutation = useMutation({
@@ -328,6 +347,30 @@ export function BotConfigScreen({ navigation }: Props): React.JSX.Element {
                   );
                 })
               )}
+            </SettingsGroupCard>
+          </View>
+
+          <View>
+            <SettingsSectionLabel label="Autopilot" />
+            <SettingsGroupCard>
+              <View style={styles.appSkillRow}>
+                <View style={styles.appSkillTextCol}>
+                  <Text
+                    style={[styles.appSkillName, { fontSize: rf(15), color: colors.textPrimary }]}
+                  >
+                    Proactive suggestions
+                  </Text>
+                  <Text style={[styles.ruleSub, { fontSize: rf(12.5) }]}>
+                    Morning briefing, hot-lead nudges and ad-spend alerts in chat. Spending money
+                    or messaging many customers always waits for your OK.
+                  </Text>
+                </View>
+                <ToggleSwitch
+                  value={autopilotQuery.data?.autopilotEnabled ?? true}
+                  disabled={autopilotQuery.isLoading || autopilotMutation.isPending}
+                  onValueChange={(val) => autopilotMutation.mutate(val)}
+                />
+              </View>
             </SettingsGroupCard>
           </View>
 

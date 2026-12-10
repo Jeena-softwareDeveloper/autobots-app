@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { AiTasksHubScreen } from '../screens/dashboard/AiTasksHubScreen';
 import { AppActivityDetailScreen } from '../screens/apps/AppActivityDetailScreen';
 import { AppsScreen } from '../screens/apps/AppsScreen';
+import { WorkflowDetailScreen } from '../screens/automations/WorkflowDetailScreen';
 import { BusinessInboxScreen } from '../screens/business/BusinessInboxScreen';
 import { CreateWorkspaceScreen } from '../screens/auth/CreateWorkspaceScreen';
 import { InvoiceDetailScreen } from '../screens/billing/InvoiceDetailScreen';
@@ -81,6 +82,7 @@ export function RootNavigator(): React.JSX.Element {
       <AppStack.Screen name="SkillDetail" component={SkillDetailScreen} />
       <AppStack.Screen name="AppActivityDetail" component={AppActivityDetailScreen} />
       <AppStack.Screen name="AiTasksHub" component={AiTasksHubScreen} />
+      <AppStack.Screen name="WorkflowDetail" component={WorkflowDetailScreen} />
       <AppStack.Screen name="SubscriptionPlans" component={SubscriptionPlansScreen} />
     </AppStack.Navigator>
   );

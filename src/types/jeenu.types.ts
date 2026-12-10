@@ -3,6 +3,7 @@ import type { IntegrationAuthType } from './integrations.types';
 import type { Lead } from './lead.types';
 import type { RecoveryDueItem } from './recovery.types';
 import type { DashboardSummary } from './tenant.types';
+import type { AutopilotCardData } from './workflow.types';
 
 export type JeenuIntent =
   | 'GENERAL_CHAT'
@@ -216,6 +217,10 @@ export type JeenuUiWidget =
   | {
       type: 'GENERATIVE_UI';
       data: GenerativeUiWidgetData;
+    }
+  | {
+      type: 'AUTOPILOT_CARD';
+      data: AutopilotCardData;
     };
 
 export type InvalidateScreenTarget = 'LIVE_ACTIVITIES' | 'MONEY' | 'LEADS' | 'TASKS_HUB';

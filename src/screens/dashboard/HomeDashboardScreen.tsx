@@ -12,6 +12,7 @@ import React, { type ComponentRef, useEffect, useMemo, useRef, useState } from '
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Linking,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   ScrollView,
@@ -22,6 +23,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { EmailVerifyBanner } from '../../components/auth/EmailVerifyBanner';
+import { AutomationsBar } from '../../components/automations/AutomationsBar';
+import { AutomationsPanel } from '../../components/automations/AutomationsPanel';
+import { BlueprintRevealSheet } from '../../components/automations/BlueprintRevealSheet';
+import { AutopilotCard } from '../../components/chat/AutopilotCard';
 import { ChatComposer, type ComposerQuickAction } from '../../components/chat/ChatComposer';
 import { ChatEmptyState, ChatJWallpaper } from '../../components/chat/ChatEmptyState';
 import { ChatHeader, type ChatHeaderTab } from '../../components/chat/ChatHeader';
@@ -46,6 +51,7 @@ import { activitiesService } from '../../services/activitiesService';
 import { billingService } from '../../services/billingService';
 import { jeenuService } from '../../services/jeenuService';
 import { subscriptionService } from '../../services/subscriptionService';
+import { autopilotService, workflowService } from '../../services/workflowService';
 import { useAuthStore } from '../../store/authStore';
 import { useSidebarStore } from '../../store/sidebarStore';
 import { useTenantStore } from '../../store/tenantStore';
@@ -56,6 +62,12 @@ import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
 import type { InvalidateScreenTarget, JeenuUiWidget } from '../../types/jeenu.types';
 import type { Lead } from '../../types/lead.types';
+import type {
+  AutopilotCardAction,
+  AutopilotCardStatus,
+  BlueprintChecklistItem,
+  WorkflowListItem
+} from '../../types/workflow.types';
 import { formatPaiseToInr } from '../../utils/currency';
 
 type Props = CompositeScreenProps<
@@ -77,7 +89,7 @@ interface ChatMessage {
 interface PendingFlowItem {
   id: string;
   messageId: string;
-  kind: 'GUIDED_QUESTIONS' | 'ACTION_PREVIEW';
+  kind: 'GUIDED_QUESTIONS' | 'ACTION_PREVIEW' | 'AUTOPILOT';
   title: string;
   subtitle: string;
   statusLabel: 'Input Needed' | 'Approval Needed';
@@ -246,6 +258,10 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [attachSheetOpen, setAttachSheetOpen] = useState(false);
   const [pendingFlowsSheetOpen, setPendingFlowsSheetOpen] = useState(false);
+  const [automationsSheetOpen, setAutomationsSheetOpen] = useState(false);
+  const [revealOpen, setRevealOpen] = useState(false);
+  const [revealDismissed, setRevealDismissed] = useState(false);
+  const [autopilotBusy, setAutopilotBusy] = useState<{ suggestionId: string; actionId: string } | null>(null);
   const [triggerVoiceNonce, setTriggerVoiceNonce] = useState(0);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -429,6 +445,161 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     enabled: Boolean(activeTenantId),
     staleTime: 15000
   });
+
+  const blueprintQuery = useQuery({
+    queryKey: ['blueprint', activeTenantId],
+    queryFn: () => workflowService.getBlueprint(),
+    enabled: Boolean(activeTenantId),
+    staleTime: 60000
+  });
+
+  const workflowsQuery = useQuery({
+    queryKey: ['workflows', activeTenantId],
+    queryFn: () => workflowService.listWorkflows(),
+    enabled: Boolean(activeTenantId),
+    refetchInterval: 60000,
+    staleTime: 30000
+  });
+
+  const autopilotFeedQuery = useQuery({
+    queryKey: ['autopilot-feed', activeTenantId],
+    queryFn: () => autopilotService.getFeed(20),
+    enabled: Boolean(activeTenantId),
+    refetchInterval: 60000,
+    staleTime: 30000
+  });
+
+  const blueprint = blueprintQuery.data ?? null;
+  const workflows = workflowsQuery.data ?? [];
+
+  useEffect(() => {
+    setRevealDismissed(false);
+    setRevealOpen(false);
+  }, [activeTenantId]);
+
+  useEffect(() => {
+    if (blueprint?.revealPending && workflows.length > 0 && !revealDismissed) {
+      setRevealOpen(true);
+    }
+  }, [blueprint?.revealPending, revealDismissed, workflows.length]);
+
+  const closeReveal = (): void => {
+    setRevealOpen(false);
+    setRevealDismissed(true);
+    void workflowService
+      .acknowledgeBlueprint()
+      .then(() => queryClient.invalidateQueries({ queryKey: ['blueprint', activeTenantId] }))
+      .catch(() => {});
+  };
+
+  // Autopilot posts cards into the chat session server-side; pull them in when the feed shows new ones.
+  const feedSignature = (autopilotFeedQuery.data ?? []).map((item) => item.id).join(',');
+  useEffect(() => {
+    if (!feedSignature || busy) return;
+    const known = new Set<string>();
+    for (const m of messages) {
+      if (m.uiWidget?.type === 'AUTOPILOT_CARD') known.add(m.uiWidget.data.suggestionId);
+    }
+    const hasUnseen = feedSignature.split(',').some((id) => !known.has(id));
+    if (!hasUnseen) return;
+    let cancelled = false;
+    void jeenuService
+      .getHistory({ limit: 20 })
+      .then((res) => {
+        if (cancelled) return;
+        setMessages((prev) => {
+          const existing = new Set(prev.map((p) => p.id));
+          const incoming: ChatMessage[] = res.messages
+            .filter((m) => !existing.has(m.id))
+            .map((m) => ({
+              id: m.id,
+              role: m.role,
+              text: m.text,
+              uiWidget: m.uiWidget ?? null,
+              createdAt: m.createdAt
+            }));
+          if (incoming.length === 0) return prev;
+          return [...prev, ...incoming].sort(
+            (a, b) => Date.parse(a.createdAt ?? '') - Date.parse(b.createdAt ?? '')
+          );
+        });
+        if (!activeSessionId) setActiveSessionId(res.sessionId);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feedSignature]);
+
+  const setAutopilotCardStatus = (suggestionId: string, status: AutopilotCardStatus): void => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.uiWidget?.type === 'AUTOPILOT_CARD' && m.uiWidget.data.suggestionId === suggestionId
+          ? { ...m, uiWidget: { ...m.uiWidget, data: { ...m.uiWidget.data, status } } }
+          : m
+      )
+    );
+  };
+
+  const handleOpenWorkflow = (workflow: WorkflowListItem): void => {
+    setAutomationsSheetOpen(false);
+    navigation.navigate('WorkflowDetail', { workflowId: workflow.id, name: workflow.name });
+  };
+
+  const handleChecklistItem = (item: BlueprintChecklistItem): void => {
+    setAutomationsSheetOpen(false);
+    if (item.action === 'ADD_UPI') {
+      navigation.navigate('BusinessProfile');
+      return;
+    }
+    navigation.navigate('Apps', { focusAppKey: item.appKey, autoConnect: true, searchTrigger: Date.now() });
+  };
+
+  const handleAutopilotAction = async (
+    suggestionId: string,
+    action: AutopilotCardAction
+  ): Promise<void> => {
+    switch (action.type) {
+      case 'CALL':
+        if (action.phone) void Linking.openURL(`tel:${action.phone}`).catch(() => {});
+        void autopilotService.act(suggestionId, 'DONE').then(() => setAutopilotCardStatus(suggestionId, 'DONE')).catch(() => {});
+        return;
+      case 'OPEN_LEAD':
+        if (action.leadId) navigation.navigate('LeadDetail', { leadId: action.leadId });
+        return;
+      case 'OPEN_SCREEN':
+        if (action.screen === 'Leads') {
+          navigation.navigate('MainTabs', { screen: 'CustomersTab', params: { segment: 'leads' } });
+        } else if (action.screen === 'Money') {
+          navigation.navigate('MainTabs', { screen: 'MoneyTab', params: { segment: 'recovery' } });
+        } else {
+          navigation.navigate('Apps');
+        }
+        return;
+      case 'CHAT':
+        if (action.prompt) void sendChatMessage(action.prompt);
+        return;
+      default:
+        break;
+    }
+
+    const userAction = action.type === 'APPROVE' ? 'APPROVE' : action.type === 'SNOOZE' ? 'SNOOZE' : 'DISMISS';
+    setAutopilotBusy({ suggestionId, actionId: action.id });
+    try {
+      const result = await autopilotService.act(suggestionId, userAction);
+      setAutopilotCardStatus(suggestionId, result.status as AutopilotCardStatus);
+      if (userAction === 'APPROVE') {
+        invalidateDashboard();
+        void queryClient.invalidateQueries({ queryKey: ['workflows', activeTenantId] });
+      }
+      void queryClient.invalidateQueries({ queryKey: ['autopilot-feed', activeTenantId] });
+    } catch {
+      // card stays actionable; the user can retry
+    } finally {
+      setAutopilotBusy(null);
+    }
+  };
 
   const activeLeadsCount = liveActivitiesQuery.data?.pipeline.activeLeadsCount ?? 0;
   const pendingDuesCount = liveActivitiesQuery.data?.pipeline.dueInvoicesCount ?? 0;
@@ -791,6 +962,18 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
             statusLabel: 'Approval Needed'
           });
         }
+      } else if (msg.uiWidget.type === 'AUTOPILOT_CARD') {
+        const card = msg.uiWidget.data;
+        if (card.tier === 'APPROVAL' && card.status === 'NEW' && !dismissedSet.has(msg.id)) {
+          pending.push({
+            id: msg.id,
+            messageId: msg.id,
+            kind: 'AUTOPILOT',
+            title: card.title,
+            subtitle: 'Jeenu Autopilot · Waiting for your OK',
+            statusLabel: 'Approval Needed'
+          });
+        }
       }
     }
 
@@ -880,9 +1063,18 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
         iconKind: 'spark',
         onPress: () =>
           void sendChatMessage("Show today's closed sales and revenue summary")
-      }
+      },
+      ...(blueprint?.quickActions ?? [])
+        .filter((qa) => qa.label && qa.prompt)
+        .slice(0, 4)
+        .map<ComposerQuickAction>((qa, index) => ({
+          key: `blueprint_${qa.key ?? index}`,
+          label: qa.label,
+          iconKind: 'spark',
+          onPress: () => void sendChatMessage(qa.prompt ?? qa.label)
+        }))
     ],
-    [activeSessionId, busy]
+    [activeSessionId, blueprint?.quickActions, busy]
   );
 
   return (
@@ -914,6 +1106,15 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
         </View>
       ) : (
         <>
+          {messages.length > 0 ? (
+            <AutomationsBar
+              runningCount={workflows.filter((w) => w.status === 'ON').length}
+              totalCount={workflows.length}
+              actionsToday={blueprint?.workflows.actionsToday ?? 0}
+              setupPendingCount={(blueprint?.setupChecklist ?? []).filter((i) => !i.done).length}
+              onPress={() => setAutomationsSheetOpen(true)}
+            />
+          ) : null}
 
           <KeyboardAvoidingView
             style={styles.flexOne}
@@ -937,6 +1138,19 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                 maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               >
                 {messages.length === 0 ? (
+                  <>
+                  {workflows.length > 0 ? (
+                    <View style={styles.automationsEmptyWrap}>
+                      <AutomationsPanel
+                        blueprint={blueprint}
+                        workflows={workflows}
+                        layout="horizontal"
+                        onOpenWorkflow={handleOpenWorkflow}
+                        onChecklistItem={handleChecklistItem}
+                        onSeeAll={() => setAutomationsSheetOpen(true)}
+                      />
+                    </View>
+                  ) : null}
                   <ChatEmptyState
                     ownerName={firstName}
                     businessName={businessName}
@@ -945,6 +1159,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                     onPressVoiceBill={() => setTriggerVoiceNonce((n) => n + 1)}
                     onPressQuickPrompt={(prompt) => void sendChatMessage(prompt)}
                   />
+                  </>
                 ) : (
                   <>
                     {hasMoreHistory ? (
@@ -1005,6 +1220,28 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                               {msg.text}
                             </Text>
                           </View>
+                        </View>
+                      ) : msg.uiWidget?.type === 'AUTOPILOT_CARD' ? (
+                        <View
+                          key={msg.id}
+                          onLayout={(e) => {
+                            messageYMapRef.current[msg.id] = e.nativeEvent.layout.y;
+                          }}
+                          style={styles.standaloneCardWrap}
+                        >
+                          <AutopilotCard
+                            data={msg.uiWidget.data}
+                            busyActionId={
+                              autopilotBusy?.suggestionId === msg.uiWidget.data.suggestionId
+                                ? autopilotBusy.actionId
+                                : null
+                            }
+                            onAction={(action) => {
+                              if (msg.uiWidget?.type === 'AUTOPILOT_CARD') {
+                                void handleAutopilotAction(msg.uiWidget.data.suggestionId, action);
+                              }
+                            }}
+                          />
                         </View>
                       ) : msg.uiWidget?.type === 'GENERATIVE_UI' ||
                         msg.uiWidget?.type === 'ACTION_IDEAS' ||
@@ -1342,7 +1579,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
       >
         <View style={styles.pendingSheetList}>
           {pendingFlows.map((flow) => {
-            const isApproval = flow.kind === 'ACTION_PREVIEW';
+            const isApproval = flow.kind !== 'GUIDED_QUESTIONS';
             return (
               <View
                 key={flow.id}
@@ -1448,6 +1685,30 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
         </View>
       </ModalSheet>
 
+      <ModalSheet
+        visible={automationsSheetOpen}
+        title="Your Automations"
+        onClose={() => setAutomationsSheetOpen(false)}
+      >
+        <AutomationsPanel
+          blueprint={blueprint}
+          workflows={workflows}
+          layout="vertical"
+          onOpenWorkflow={handleOpenWorkflow}
+          onChecklistItem={handleChecklistItem}
+        />
+      </ModalSheet>
+
+      {blueprint ? (
+        <BlueprintRevealSheet
+          visible={revealOpen}
+          blueprint={blueprint}
+          workflows={workflows}
+          businessName={activeTenant?.businessName}
+          onClose={closeReveal}
+        />
+      ) : null}
+
       <WorkspaceSwitcherSheet
         visible={switcherOpen}
         onClose={() => setSwitcherOpen(false)}
@@ -1459,6 +1720,11 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
 const styles = StyleSheet.create({
   container: {
     flex: 1
+  },
+  automationsEmptyWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 6
   },
   flexOne: {
     flex: 1

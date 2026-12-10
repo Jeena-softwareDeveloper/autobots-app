@@ -19,16 +19,21 @@ export function buildSuggestedAppsForBusiness(
     businessCategory?: string | null;
     businessDetails?: string | null;
     businessName?: string | null;
-  } | null
+  } | null,
+  blueprintAppKeys: string[] = []
 ): IntegrationCatalogItem[] {
+  const order = [...blueprintAppKeys, ...CORE_ORDER.filter((key) => !blueprintAppKeys.includes(key))];
   const core = catalog
-    .filter((item) => item.connected || CORE_V1_APP_KEYS.has(item.appKey))
+    .filter(
+      (item) =>
+        item.connected || CORE_V1_APP_KEYS.has(item.appKey) || blueprintAppKeys.includes(item.appKey)
+    )
     .sort((a, b) => {
       if (a.connected !== b.connected) {
         return a.connected ? -1 : 1;
       }
-      const idxA = CORE_ORDER.indexOf(a.appKey);
-      const idxB = CORE_ORDER.indexOf(b.appKey);
+      const idxA = order.indexOf(a.appKey);
+      const idxB = order.indexOf(b.appKey);
       const rankA = idxA >= 0 ? idxA : 999;
       const rankB = idxB >= 0 ? idxB : 999;
       if (rankA !== rankB) {

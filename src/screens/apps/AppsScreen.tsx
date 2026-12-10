@@ -34,6 +34,7 @@ import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import { launchOAuthFlow } from '../../native/oauthBrowser';
 import { integrationsService } from '../../services/integrationsService';
 import { tenantService } from '../../services/tenantService';
+import { workflowService } from '../../services/workflowService';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
 import { useResponsiveScale } from '../../theme/responsive';
@@ -196,8 +197,17 @@ export function AppsScreen({
     staleTime: 20000
   });
 
+  const blueprintQuery = useQuery({
+    queryKey: ['blueprint', activeTenantId],
+    queryFn: () => workflowService.getBlueprint(),
+    enabled: Boolean(activeTenantId),
+    staleTime: 60000
+  });
+
   const invalidateIntegrationQueries = useCallback(async () => {
     await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['blueprint', activeTenantId] }),
+      queryClient.invalidateQueries({ queryKey: ['workflows', activeTenantId] }),
       queryClient.invalidateQueries({
         queryKey: ['integrations-catalog', activeTenantId]
       }),
@@ -498,9 +508,14 @@ export function AppsScreen({
     );
   };
 
+  const blueprintAppKeys = useMemo(
+    () => (blueprintQuery.data?.apps ?? []).map((app) => app.appKey),
+    [blueprintQuery.data?.apps]
+  );
+
   const suggestedApps = useMemo(
-    () => buildSuggestedAppsForBusiness(businessApps, activeTenant),
-    [activeTenant, businessApps]
+    () => buildSuggestedAppsForBusiness(businessApps, activeTenant, blueprintAppKeys),
+    [activeTenant, blueprintAppKeys, businessApps]
   );
 
   const growthStackApps = useMemo(() => {
