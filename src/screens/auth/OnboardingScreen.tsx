@@ -42,21 +42,113 @@ import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
 import { rf } from '../../theme/responsive';
 import { useAppTheme } from '../../theme/useAppTheme';
+import { ChipGroup } from '../../components/onboarding/ChipGroup';
+import {
+  BRAND_TONE_OPTIONS,
+  CUSTOMER_LANGUAGE_OPTIONS,
+  CUSTOMER_TYPE_OPTIONS,
+  INDUSTRY_CATEGORIES,
+  PRICE_RANGE_OPTIONS,
+  PRIMARY_GOAL_OPTIONS,
+  SERVICE_AREA_OPTIONS,
+  WORKING_HOURS_OPTIONS,
+  defaultCustomerLanguages,
+  normalizeIndustryCategory,
+  smartDefaultsFor,
+  workingHoursKey
+} from '../../constants/businessIntake';
 import type { PreferredLanguage } from '../../types/auth.types';
+import type {
+  BrandTone,
+  CustomerLanguage,
+  CustomerType,
+  OnboardingDraftState,
+  PrimaryGoal,
+  ServiceArea,
+  WorkingHours
+} from '../../types/tenant.types';
 import {
   bankDetailsSchema,
   UPI_ID_PATTERN
 } from '../../validations/recovery.validation';
 
-const INDUSTRIES = [
-  'Wholesale & Trading',
-  'Retail & Kirana',
-  'Finance & Loan Services',
-  'Manufacturing',
-  'Textiles & Apparel',
-  'Services & Agency',
-  'Medical & Clinic'
-] as const;
+const INDUSTRIES = INDUSTRY_CATEGORIES;
+
+interface IntakeState {
+  productsOrServices: string;
+  priceRange: string | null;
+  customerType: CustomerType | null;
+  serviceArea: ServiceArea | null;
+  primaryGoal: PrimaryGoal | null;
+  customerLanguages: CustomerLanguage[];
+  brandTone: BrandTone | null;
+  workingHours: WorkingHours | null;
+  paymentLink: string;
+}
+
+type IntakeField = keyof IntakeState;
+
+function intakeWithIndustryDefaults(
+  current: IntakeState,
+  category: string,
+  touched: ReadonlySet<IntakeField>
+): IntakeState {
+  const defaults = smartDefaultsFor(category);
+  return {
+    ...current,
+    customerType: touched.has('customerType') ? current.customerType : defaults.customerType,
+    serviceArea: touched.has('serviceArea') ? current.serviceArea : defaults.serviceArea,
+    primaryGoal: touched.has('primaryGoal') ? current.primaryGoal : defaults.primaryGoal,
+    brandTone: touched.has('brandTone') ? current.brandTone : defaults.brandTone,
+    workingHours: touched.has('workingHours') ? current.workingHours : defaults.workingHours
+  };
+}
+
+function intakeDraftPayload(intake: IntakeState) {
+  return {
+    productsOrServices: intake.productsOrServices,
+    priceRange: intake.priceRange ?? '',
+    customerType: intake.customerType,
+    serviceArea: intake.serviceArea,
+    primaryGoal: intake.primaryGoal,
+    customerLanguages: intake.customerLanguages,
+    brandTone: intake.brandTone,
+    workingHours: intake.workingHours,
+    paymentLink: intake.paymentLink
+  };
+}
+
+const PAYMENT_LINK_PATTERN = /^(https:\/\/|upi:\/\/)\S+$/i;
+
+/** Saved answers win; anything still empty gets the category's smart default. */
+function hydrateIntakeFromDraft(
+  draft: OnboardingDraftState,
+  category: string,
+  touched: Set<IntakeField>
+): IntakeState {
+  const stored: IntakeState = {
+    productsOrServices: draft.productsOrServices ?? '',
+    priceRange: draft.priceRange?.trim() ? draft.priceRange : null,
+    customerType: draft.customerType ?? null,
+    serviceArea: draft.serviceArea ?? null,
+    primaryGoal: draft.primaryGoal ?? null,
+    customerLanguages: draft.customerLanguages ?? [],
+    brandTone: draft.brandTone ?? null,
+    workingHours: draft.workingHours ?? null,
+    paymentLink: draft.paymentLink ?? ''
+  };
+  (Object.keys(stored) as IntakeField[]).forEach((field) => {
+    const value = stored[field];
+    if (Array.isArray(value) ? value.length > 0 : Boolean(value)) touched.add(field);
+  });
+  const withDefaults = intakeWithIndustryDefaults(stored, category, touched);
+  return withDefaults.customerLanguages.length > 0
+    ? withDefaults
+    : {
+        ...withDefaults,
+        customerLanguages: defaultCustomerLanguages(draft.preferredLanguage, `${draft.city} ${draft.state}`)
+      };
+}
 
 const COUNTRIES: Array<{ name: string; defaultCurrency: string }> = [
   { name: 'India', defaultCurrency: 'INR' },
@@ -228,9 +320,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
     activeTenant && !isInitialPlaceholderName ? activeTenant.businessName : '';
   const [businessName, setBusinessName] = useState(defaultName);
   const [industry, setIndustry] = useState<string>(
-    activeTenant && activeTenant.businessCategory !== 'General'
-      ? activeTenant.businessCategory
-      : INDUSTRIES[0]
+    normalizeIndustryCategory(activeTenant?.businessCategory)
   );
   const [businessDetails, setBusinessDetails] = useState(
     activeTenant?.businessDetails ?? ''
@@ -260,6 +350,56 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
     activeTenant?.bankAccountNumber ?? ''
   );
   const [bankIfscCode, setBankIfscCode] = useState(activeTenant?.bankIfscCode ?? '');
+
+  const intakeTouchedRef = useRef<Set<IntakeField>>(new Set());
+  const [intake, setIntake] = useState<IntakeState>(() =>
+    intakeWithIndustryDefaults(
+      {
+        productsOrServices: '',
+        priceRange: null,
+        customerType: null,
+        serviceArea: null,
+        primaryGoal: null,
+        customerLanguages: defaultCustomerLanguages(
+          profile?.preferredLanguage ?? 'auto',
+          `${activeTenant?.city ?? ''} ${activeTenant?.state ?? ''}`
+        ),
+        brandTone: null,
+        workingHours: null,
+        paymentLink: ''
+      },
+      normalizeIndustryCategory(activeTenant?.businessCategory),
+      new Set()
+    )
+  );
+
+  const updateIntake = useCallback(<K extends IntakeField>(field: K, value: IntakeState[K]): void => {
+    hasLocalEditsRef.current = true;
+    intakeTouchedRef.current.add(field);
+    setIntake((prev) => ({ ...prev, [field]: value }));
+  }, []);
+
+  const toggleCustomerLanguage = useCallback((value: CustomerLanguage): void => {
+    hasLocalEditsRef.current = true;
+    intakeTouchedRef.current.add('customerLanguages');
+    setIntake((prev) => {
+      const has = prev.customerLanguages.includes(value);
+      const next = has ? prev.customerLanguages.filter((l) => l !== value) : [...prev.customerLanguages, value];
+      return { ...prev, customerLanguages: next.length > 0 ? next : prev.customerLanguages };
+    });
+  }, []);
+
+  useEffect(() => {
+    setIntake((prev) => intakeWithIndustryDefaults(prev, industry, intakeTouchedRef.current));
+  }, [industry]);
+
+  useEffect(() => {
+    if (intakeTouchedRef.current.has('customerLanguages')) return;
+    setIntake((prev) => ({
+      ...prev,
+      customerLanguages: defaultCustomerLanguages(preferredLanguage, `${city} ${stateRegion}`)
+    }));
+  }, [preferredLanguage, city, stateRegion]);
 
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -342,6 +482,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
     bankAccountHolder,
     bankAccountNumber,
     bankIfscCode: bankIfscCode.toUpperCase(),
+    ...intakeDraftPayload(intake),
     onboardingStep: step
   };
   const latestDraftRef = useRef(latestDraftPayload);
@@ -409,9 +550,12 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
             ? draft.onboardingStep
             : 1;
         setStep(safeStep);
+        const hydratedIndustry = normalizeIndustryCategory(draft.industry);
+        const hydratedIntake = hydrateIntakeFromDraft(draft, hydratedIndustry, intakeTouchedRef.current);
+        setIntake(hydratedIntake);
         setOwnerName(draft.ownerName ?? '');
         setBusinessName(draft.businessName);
-        setIndustry(draft.industry || INDUSTRIES[0]);
+        setIndustry(hydratedIndustry);
         setBusinessDetails(draft.businessDetails);
         committedDetailsRef.current = draft.businessDetails;
         setCountry(draft.country || 'India');
@@ -429,7 +573,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
         lastSavedSnapshotRef.current = JSON.stringify({
           ownerName: draft.ownerName ?? '',
           businessName: draft.businessName,
-          industry: draft.industry || INDUSTRIES[0],
+          industry: hydratedIndustry,
           businessDetails: draft.businessDetails,
           country: draft.country || 'India',
           city: draft.city ?? '',
@@ -443,6 +587,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
           bankAccountHolder: draft.bankAccountHolder,
           bankAccountNumber: draft.bankAccountNumber,
           bankIfscCode: draft.bankIfscCode.toUpperCase(),
+          ...intakeDraftPayload(hydratedIntake),
           onboardingStep: safeStep
         });
       })
@@ -855,8 +1000,15 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
     trimmedState.length >= 2 &&
     isPhoneValid;
 
+  const trimmedPaymentLink = intake.paymentLink.trim();
+  const isPaymentLinkValid = !trimmedPaymentLink || PAYMENT_LINK_PATTERN.test(trimmedPaymentLink);
+
   const isStep3Valid =
-    Boolean(preferredLanguage) && isUpiValid && isBankValid;
+    Boolean(preferredLanguage) &&
+    isUpiValid &&
+    isBankValid &&
+    isPaymentLinkValid &&
+    intake.customerLanguages.length > 0;
 
   const isCurrentStepValid =
     step === 1 ? isStep1Valid : step === 2 ? isStep2Valid : isStep3Valid;
@@ -893,6 +1045,14 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
     touched['bank'] && bankParsed && !bankParsed.success
       ? bankParsed.error.issues[0]?.message ?? 'Invalid bank details'
       : null;
+  const paymentLinkHint =
+    trimmedPaymentLink && !isPaymentLinkValid ? 'Link must start with https:// (e.g. your Razorpay / PhonePe link)' : null;
+  const chipColors = {
+    title: isDark ? colors.textPrimary : '#0F172A',
+    secondary: isDark ? colors.textSecondary : '#64748B',
+    surface: isDark ? colors.surface : '#F8FAFC',
+    border: isDark ? colors.border : '#CBD5E1'
+  };
 
   const onboardingMutation = useMutation({
     mutationFn: () => {
@@ -922,7 +1082,16 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
           : {}),
         ...(bankIfscCode.trim()
           ? { bankIfscCode: bankIfscCode.trim().toUpperCase() }
-          : {})
+          : {}),
+        ...(intake.productsOrServices.trim() ? { productsOrServices: intake.productsOrServices.trim() } : {}),
+        ...(intake.priceRange ? { priceRange: intake.priceRange } : {}),
+        ...(intake.customerType ? { customerType: intake.customerType } : {}),
+        ...(intake.serviceArea ? { serviceArea: intake.serviceArea } : {}),
+        ...(intake.primaryGoal ? { primaryGoal: intake.primaryGoal } : {}),
+        customerLanguages: intake.customerLanguages,
+        ...(intake.brandTone ? { brandTone: intake.brandTone } : {}),
+        ...(intake.workingHours ? { workingHours: intake.workingHours } : {}),
+        ...(trimmedPaymentLink ? { paymentLink: trimmedPaymentLink } : {})
       });
     },
     onSuccess: async (res) => {
@@ -970,12 +1139,16 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] }),
         queryClient.invalidateQueries({ queryKey: ['upi-config'] }),
-        queryClient.invalidateQueries({ queryKey: ['oauth-connections'] })
+        queryClient.invalidateQueries({ queryKey: ['oauth-connections'] }),
+        queryClient.invalidateQueries({ queryKey: ['blueprint'] }),
+        queryClient.invalidateQueries({ queryKey: ['workflows'] })
       ]);
 
       showToast({
         type: 'success',
-        message: `Workspace ready for ${res.tenant.businessName}`
+        message: res.setup
+          ? `Jeenu AI is ready for ${res.tenant.businessName}: ${res.setup.workflows.total} automations installed`
+          : `Workspace ready for ${res.tenant.businessName}`
       });
     },
     onError: (error: Error) => {
@@ -1317,6 +1490,30 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
                 </View>
                 {detailsHint ? <Text style={styles.hintError}>{detailsHint}</Text> : null}
               </View>
+
+              <View style={styles.fieldGroup}>
+                <View style={styles.optionalLabelRow}>
+                  <Text style={[styles.label, { color: titleColor }]}>What do you sell?</Text>
+                  <Text style={[styles.laterHelperText, { color: secondaryColor }]}>Jeenu fills this if skipped</Text>
+                </View>
+                <TextInput
+                  value={intake.productsOrServices}
+                  onChangeText={(text) => updateIntake('productsOrServices', text)}
+                  placeholder={smartDefaultsFor(industry).productsHint}
+                  placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
+                  maxLength={1000}
+                  style={[styles.singleInput, { backgroundColor: surface, borderColor, color: titleColor }]}
+                />
+              </View>
+
+              <ChipGroup
+                label="Typical price / ticket size"
+                helper="Optional"
+                options={PRICE_RANGE_OPTIONS}
+                selected={intake.priceRange ? [intake.priceRange] : []}
+                onToggle={(value) => updateIntake('priceRange', intake.priceRange === value ? null : value)}
+                colors={chipColors}
+              />
             </View>
           ) : null}
 
@@ -1471,6 +1668,34 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
                 />
                 {phoneHint ? <Text style={styles.hintError}>{phoneHint}</Text> : null}
               </View>
+
+              <ChipGroup
+                label="Who are your customers?"
+                helper="Pre-selected for your industry"
+                options={CUSTOMER_TYPE_OPTIONS}
+                selected={intake.customerType ? [intake.customerType] : []}
+                onToggle={(value) => updateIntake('customerType', value)}
+                colors={chipColors}
+              />
+
+              <ChipGroup
+                label="Where do you sell?"
+                options={SERVICE_AREA_OPTIONS}
+                selected={intake.serviceArea ? [intake.serviceArea] : []}
+                onToggle={(value) => updateIntake('serviceArea', value)}
+                colors={chipColors}
+              />
+
+              <ChipGroup
+                label="Working hours"
+                helper="Jeenu never messages customers outside these"
+                options={WORKING_HOURS_OPTIONS}
+                selected={workingHoursKey(intake.workingHours) ? [workingHoursKey(intake.workingHours)!] : []}
+                onToggle={(value) =>
+                  updateIntake('workingHours', WORKING_HOURS_OPTIONS.find((o) => o.value === value)?.hours ?? null)
+                }
+                colors={chipColors}
+              />
             </View>
           ) : null}
 
@@ -1525,6 +1750,31 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
                 </View>
               </View>
 
+              <ChipGroup
+                label="Main goal for Jeenu"
+                options={PRIMARY_GOAL_OPTIONS}
+                selected={intake.primaryGoal ? [intake.primaryGoal] : []}
+                onToggle={(value) => updateIntake('primaryGoal', value)}
+                colors={chipColors}
+              />
+
+              <ChipGroup
+                label="Languages your customers use"
+                helper="Pick one or more"
+                options={CUSTOMER_LANGUAGE_OPTIONS}
+                selected={intake.customerLanguages}
+                onToggle={toggleCustomerLanguage}
+                colors={chipColors}
+              />
+
+              <ChipGroup
+                label="Brand tone"
+                options={BRAND_TONE_OPTIONS}
+                selected={intake.brandTone ? [intake.brandTone] : []}
+                onToggle={(value) => updateIntake('brandTone', value)}
+                colors={chipColors}
+              />
+
               <View style={styles.fieldGroup}>
                 <View style={styles.optionalLabelRow}>
                   <Text style={[styles.label, { color: titleColor }]}>
@@ -1561,6 +1811,27 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
                   />
                 </View>
                 {upiHint ? <Text style={styles.hintError}>{upiHint}</Text> : null}
+              </View>
+
+              <View style={styles.fieldGroup}>
+                <View style={styles.optionalLabelRow}>
+                  <Text style={[styles.label, { color: titleColor }]}>Payment Link (Optional)</Text>
+                  <Text style={[styles.laterHelperText, { color: secondaryColor }]}>Razorpay, PhonePe, etc.</Text>
+                </View>
+                <TextInput
+                  value={intake.paymentLink}
+                  onChangeText={(text) => updateIntake('paymentLink', text)}
+                  placeholder="https://rzp.io/l/your-shop"
+                  placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
+                  style={[
+                    styles.singleInput,
+                    { backgroundColor: surface, borderColor: paymentLinkHint ? '#DC2626' : borderColor, color: titleColor }
+                  ]}
+                />
+                {paymentLinkHint ? <Text style={styles.hintError}>{paymentLinkHint}</Text> : null}
               </View>
 
               <View style={styles.fieldGroup}>
@@ -1691,10 +1962,11 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
                   </Text>
                 </View>
                 {[
+                  'Greet every new lead on WhatsApp instantly, then follow up at +2h, +24h, +3 days and +7 days',
+                  'Sort leads into HOT / WARM / COLD and answer FAQs and objections for you',
+                  `Follow up on overdue bills with ${trimmedPaymentLink || trimmedUpi ? 'your payment link' : 'Direct UPI payment links'}`,
                   `Draft GST voice invoices in ${currencyCode} when you speak`,
-                  'Reply to WhatsApp & Instagram leads automatically',
-                  'Follow up on overdue bills with Direct UPI payment links',
-                  'Send you a daily sales & collection brief every morning'
+                  'Send you a business briefing every day at 9:00 AM IST'
                 ].map((skillLabel) => (
                   <View key={skillLabel} style={styles.skillBulletRow}>
                     <View style={styles.skillBulletDot} />
@@ -1767,7 +2039,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
             <View style={styles.loadingBanner}>
               <ActivityIndicator size="small" color="#FFFFFF" />
               <Text style={styles.ctaButtonText}>
-                Setting up Testing AI...
+                Setting up Jeenu AI for your business...
               </Text>
             </View>
           ) : (
@@ -1790,7 +2062,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
                   { color: isCurrentStepValid ? '#FFFFFF' : disabledText }
                 ]}
               >
-                {step < 3 ? 'Continue' : 'Launch Testing AI'}
+                {step < 3 ? 'Continue' : 'Launch Jeenu AI'}
               </Text>
               <ArrowRight
                 size={17}

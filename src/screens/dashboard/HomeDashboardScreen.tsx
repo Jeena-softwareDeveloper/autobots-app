@@ -11,6 +11,8 @@ import {
 } from 'lucide-react-native';
 import React, { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
+  AppState,
   KeyboardAvoidingView,
   Linking,
   type NativeScrollEvent,
@@ -49,6 +51,7 @@ import type {
 } from '../../navigation/navigationTypes';
 import { activitiesService } from '../../services/activitiesService';
 import { billingService } from '../../services/billingService';
+import { readDailyChatCache, writeDailyChatCache } from '../../services/dailyChatCache';
 import { jeenuService } from '../../services/jeenuService';
 import { subscriptionService } from '../../services/subscriptionService';
 import { autopilotService, workflowService } from '../../services/workflowService';
@@ -60,7 +63,13 @@ import { useResponsiveScale } from '../../theme/responsive';
 import { DESIGN_TOKENS } from '../../theme/tokens';
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
-import type { InvalidateScreenTarget, JeenuUiWidget } from '../../types/jeenu.types';
+import type {
+  InvalidateScreenTarget,
+  JeenuChatHistoryResult,
+  JeenuPendingAction,
+  JeenuPersistedMessage,
+  JeenuUiWidget
+} from '../../types/jeenu.types';
 import type { Lead } from '../../types/lead.types';
 import type {
   AutopilotCardAction,
@@ -69,6 +78,7 @@ import type {
   WorkflowListItem
 } from '../../types/workflow.types';
 import { formatPaiseToInr } from '../../utils/currency';
+import { istDateKey, msUntilNextIstMidnight } from '../../utils/istDay';
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<MainTabParamList, 'HomeTab'>,
@@ -87,10 +97,40 @@ interface ChatMessage {
   isLiveSessionMessage?: boolean;
 }
 
+function toChatMessage(m: JeenuPersistedMessage): ChatMessage {
+  return {
+    id: m.id,
+    role: m.role,
+    text: m.text,
+    uiWidget: m.uiWidget ?? null,
+    createdAt: m.createdAt
+  };
+}
+
+function toPersistedMessage(m: ChatMessage): JeenuPersistedMessage {
+  return {
+    id: m.id,
+    role: m.role,
+    text: m.text,
+    uiWidget: m.uiWidget ?? null,
+    createdAt: m.createdAt ?? new Date().toISOString()
+  };
+}
+
+function widgetPendingActionId(widget?: JeenuUiWidget | null): string | null {
+  const data = (widget as { data?: { pendingActionId?: unknown } } | null | undefined)?.data;
+  return typeof data?.pendingActionId === 'string' ? data.pendingActionId : null;
+}
+
+function formatAppKey(appKey: string): string {
+  return appKey.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 interface PendingFlowItem {
   id: string;
   messageId: string;
-  kind: 'GUIDED_QUESTIONS' | 'ACTION_PREVIEW' | 'AUTOPILOT';
+  /** PENDING_ACTION: a server-side approval whose chat card is no longer in view. */
+  kind: 'GUIDED_QUESTIONS' | 'ACTION_PREVIEW' | 'AUTOPILOT' | 'PENDING_ACTION';
   title: string;
   subtitle: string;
   statusLabel: 'Input Needed' | 'Approval Needed';
@@ -278,7 +318,10 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   const loadingOlderRef = useRef(false);
   const messageYMapRef = useRef<Record<string, number>>({});
 
-  const chatCacheKey = activeTenantId ? `jeenu_chat_v1_${activeTenantId}` : null;
+  const [carriedFlows, setCarriedFlows] = useState<ChatMessage[]>([]);
+  const [pendingActions, setPendingActions] = useState<JeenuPendingAction[]>([]);
+  const [chatReloadNonce, setChatReloadNonce] = useState(0);
+  const chatDayRef = useRef<string>(istDateKey());
   const dismissedFlowsStorageKey = activeTenantId
     ? `jeenu_dismissed_flows_v1_${activeTenantId}`
     : null;
@@ -303,12 +346,28 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     };
   }, [dismissedFlowsStorageKey]);
 
+  const resetToMorningState = (): void => {
+    setMessages([]);
+    setActiveSessionId(null);
+    setHasMoreHistory(false);
+    setNextHistoryCursor(null);
+  };
+
+  const applyChatHistory = (res: JeenuChatHistoryResult): void => {
+    chatDayRef.current = res.dayKey ?? istDateKey();
+    setActiveSessionId(res.sessionId);
+    setHasMoreHistory(res.hasMore);
+    setNextHistoryCursor(res.nextCursor);
+    setMessages(res.messages.map(toChatMessage));
+    setCarriedFlows((res.pendingCarryOver ?? []).map(toChatMessage));
+    setPendingActions(res.pendingActions ?? []);
+  };
+
   useEffect(() => {
     if (!activeTenantId) {
-      setMessages([]);
-      setActiveSessionId(null);
-      setHasMoreHistory(false);
-      setNextHistoryCursor(null);
+      resetToMorningState();
+      setCarriedFlows([]);
+      setPendingActions([]);
       return;
     }
 
@@ -316,45 +375,28 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     const isTenantSwitch = lastLoadedTenantRef.current !== activeTenantId;
     lastLoadedTenantRef.current = activeTenantId;
 
-    const loadPersistedChat = async (): Promise<void> => {
+    const loadTodayChat = async (): Promise<void> => {
       if (isTenantSwitch) {
-        try {
-          const cachedRaw = await AsyncStorage.getItem(`jeenu_chat_v1_${activeTenantId}`);
-          if (!cancelled && cachedRaw) {
-            const parsed = JSON.parse(cachedRaw) as {
-              sessionId?: string | null;
-              messages?: ChatMessage[];
-            };
-            if (Array.isArray(parsed.messages)) {
-              const validRecent = filterWithinTwoDays(parsed.messages);
-              setActiveSessionId(validRecent.length > 0 ? (parsed.sessionId ?? null) : null);
-              setMessages(validRecent);
-            }
-          } else if (!cancelled) {
-            setActiveSessionId(null);
-            setMessages([]);
-          }
-        } catch {
-          // ignore local cache read failure
+        // The cache is ignored once the IST day changes, so yesterday's bubbles never flash.
+        const cached = await readDailyChatCache(activeTenantId);
+        if (cancelled) return;
+        if (cached) {
+          chatDayRef.current = cached.dayKey;
+          setActiveSessionId(cached.sessionId);
+          setMessages(cached.messages.map(toChatMessage));
+          setCarriedFlows(cached.pendingCarryOver.map(toChatMessage));
+          setPendingActions(cached.pendingActions);
+        } else {
+          resetToMorningState();
+          setCarriedFlows([]);
+          setPendingActions([]);
         }
       }
 
       try {
         const res = await jeenuService.getHistory({ limit: 20 });
-        if (cancelled) {
-          return;
-        }
-        setActiveSessionId(res.sessionId);
-        setHasMoreHistory(res.hasMore);
-        setNextHistoryCursor(res.nextCursor);
-        const hydrated: ChatMessage[] = res.messages.map((m) => ({
-          id: m.id,
-          role: m.role,
-          text: m.text,
-          uiWidget: m.uiWidget ?? null,
-          createdAt: m.createdAt
-        }));
-        setMessages(hydrated);
+        if (cancelled) return;
+        applyChatHistory(res);
         if (res.messages.length > 0) {
           setTimeout(() => {
             scrollRef.current?.scrollToEnd({ animated: false });
@@ -365,26 +407,69 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
       }
     };
 
-    void loadPersistedChat();
+    void loadTodayChat();
     return () => {
       cancelled = true;
     };
-  }, [activeTenantId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTenantId, chatReloadNonce]);
+
+  // Fresh morning chat: re-check the IST date on resume and at IST midnight while open.
+  useEffect(() => {
+    const rollIfNewDay = (): void => {
+      const today = istDateKey();
+      if (today === chatDayRef.current) return;
+      chatDayRef.current = today;
+      resetToMorningState();
+      setChatReloadNonce((n) => n + 1);
+    };
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') rollIfNewDay();
+    });
+    let midnightTimer: ReturnType<typeof setTimeout>;
+    const scheduleMidnight = (): void => {
+      midnightTimer = setTimeout(() => {
+        rollIfNewDay();
+        scheduleMidnight();
+      }, msUntilNextIstMidnight() + 1000);
+    };
+    scheduleMidnight();
+    return () => {
+      subscription.remove();
+      clearTimeout(midnightTimer);
+    };
+  }, []);
 
   useEffect(() => {
-    if (!chatCacheKey) {
+    if (!activeTenantId) {
       return;
     }
-      void AsyncStorage.setItem(
-        chatCacheKey,
-        JSON.stringify({
-          sessionId: activeSessionId,
-          messages: filterWithinTwoDays(messages)
-            .slice(-20)
-            .map(({ isLiveSessionMessage: _drop, ...rest }) => rest)
-        })
-      ).catch(() => {});
-  }, [activeSessionId, chatCacheKey, messages]);
+    void writeDailyChatCache(activeTenantId, {
+      dayKey: chatDayRef.current,
+      sessionId: activeSessionId,
+      messages: filterWithinTwoDays(messages).map(toPersistedMessage),
+      pendingCarryOver: carriedFlows.map(toPersistedMessage),
+      pendingActions
+    });
+  }, [activeSessionId, activeTenantId, carriedFlows, messages, pendingActions]);
+
+  const performClearChat = (): void => {
+    resetToMorningState();
+    void jeenuService
+      .clearChat()
+      .then((res) => applyChatHistory(res.history))
+      .catch(() => setChatReloadNonce((n) => n + 1));
+  };
+
+  const performClearChatRef = useRef(performClearChat);
+  performClearChatRef.current = performClearChat;
+  const clearChatNonce = useSidebarStore((s) => s.clearChatNonce);
+  const handledClearNonceRef = useRef(clearChatNonce);
+  useEffect(() => {
+    if (clearChatNonce === handledClearNonceRef.current) return;
+    handledClearNonceRef.current = clearChatNonce;
+    performClearChatRef.current();
+  }, [clearChatNonce]);
 
   const loadOlderMessages = async (): Promise<void> => {
     if (
@@ -904,9 +989,12 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     const approvedSet = new Set(approvedActionIds);
     const answered = new Set<string>();
     const pending: PendingFlowItem[] = [];
+    // Earlier days' unfinished cards come first so answers given today still resolve them.
+    const visibleIds = new Set(messages.map((m) => m.id));
+    const timeline = [...carriedFlows.filter((c) => !visibleIds.has(c.id)), ...messages];
 
-    for (let i = 0; i < messages.length; i += 1) {
-      const msg = messages[i]!;
+    for (let i = 0; i < timeline.length; i += 1) {
+      const msg = timeline[i]!;
       if (msg.role !== 'assistant' || !msg.uiWidget) {
         continue;
       }
@@ -914,8 +1002,8 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
       if (msg.uiWidget.type === 'GUIDED_QUESTIONS') {
         const wfKey = (msg.uiWidget.data.workflowKey ?? '').trim();
         let isAnswered = false;
-        for (let j = i + 1; j < messages.length; j += 1) {
-          const nextMsg = messages[j]!;
+        for (let j = i + 1; j < timeline.length; j += 1) {
+          const nextMsg = timeline[j]!;
           if (nextMsg.role === 'user') {
             if (
               wfKey
@@ -986,11 +1074,29 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
       }
     }
 
+    const referencedActionIds = new Set(
+      timeline.map((m) => widgetPendingActionId(m.uiWidget)).filter((id): id is string => Boolean(id))
+    );
+    for (const action of pendingActions) {
+      const flowId = `pending-action-${action.id}`;
+      if (referencedActionIds.has(action.id) || approvedSet.has(action.id) || dismissedSet.has(flowId)) {
+        continue;
+      }
+      pending.push({
+        id: flowId,
+        messageId: '',
+        kind: 'PENDING_ACTION',
+        title: action.title,
+        subtitle: `${formatAppKey(action.appKey)} · Waiting for your OK`,
+        statusLabel: 'Approval Needed'
+      });
+    }
+
     return {
       pendingFlows: pending,
       answeredGuidedIds: answered
     };
-  }, [approvedActionIds, dismissedFlowIds, messages]);
+  }, [approvedActionIds, carriedFlows, dismissedFlowIds, messages, pendingActions]);
 
   useEffect(() => {
     if (pendingFlowsSheetOpen && pendingFlows.length === 0) {
@@ -1015,6 +1121,23 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   const handleResumePendingFlow = (flow: PendingFlowItem): void => {
     lightTap();
     setPendingFlowsSheetOpen(false);
+    if (flow.kind === 'PENDING_ACTION') {
+      navigation.navigate('AiTasksHub');
+      return;
+    }
+
+    // A card from an earlier day is brought back into today's chat only when the user resumes it.
+    const carried = carriedFlows.find((c) => c.id === flow.messageId);
+    if (carried && !messages.some((m) => m.id === carried.id)) {
+      setCarriedFlows((prev) => prev.filter((c) => c.id !== carried.id));
+      setMessages((prev) => [
+        ...prev,
+        { ...carried, isLiveSessionMessage: flow.kind === 'GUIDED_QUESTIONS' }
+      ]);
+      scrollToEnd();
+      return;
+    }
+
     if (flow.kind === 'GUIDED_QUESTIONS') {
       setTimeout(() => {
         setGuidedOpenNonceMap((prev) => ({
@@ -1185,6 +1308,10 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                         </Text>
                       </TouchableOpacity>
                     ) : null}
+
+                    {messages.some((m) => m.role === 'user') ? null : (
+                      <ChatEmptyState compact ownerName={firstName} businessName={businessName} />
+                    )}
 
                     {messages.map((msg) =>
                       msg.role === 'user' ? (
@@ -1470,6 +1597,35 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
               ) : null}
             </View>
 
+        {pendingFlows.length > 0 ? (
+          <View style={styles.pendingPillRow} pointerEvents="box-none">
+            <TouchableOpacity
+              activeOpacity={0.82}
+              onPress={() => {
+                lightTap();
+                setPendingFlowsSheetOpen(true);
+              }}
+              style={[
+                styles.pendingPill,
+                {
+                  backgroundColor: isDark ? '#451A03' : '#FFFBEB',
+                  borderColor: isDark ? '#92400E' : '#FDE68A'
+                }
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`${pendingFlows.length} pending flows. Tap to resume`}
+            >
+              <View style={styles.pendingPillDot} />
+              <Text
+                numberOfLines={1}
+                style={[styles.pendingPillText, { fontSize: rf(12), color: isDark ? '#FCD34D' : '#B45309' }]}
+              >
+                {pendingFlows.length} pending {pendingFlows.length === 1 ? 'flow' : 'flows'} · Tap to resume
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
         <ChatComposer
           onSendText={handleSendText}
           onVoiceAudioReady={(audio) => void handleVoiceAudioReady(audio)}
@@ -1723,6 +1879,10 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
           workflows={workflows}
           businessName={activeTenant?.businessName}
           onClose={closeReveal}
+          onConnect={(item) => {
+            closeReveal();
+            handleChecklistItem(item);
+          }}
         />
       ) : null}
 
@@ -1737,6 +1897,30 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
 const styles = StyleSheet.create({
   container: {
     flex: 1
+  },
+  pendingPillRow: {
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingBottom: 6
+  },
+  pendingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    maxWidth: '100%',
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6
+  },
+  pendingPillDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: '#D97706'
+  },
+  pendingPillText: {
+    fontFamily: FONT_FAMILY.semibold
   },
   automationsEmptyWrap: {
     paddingHorizontal: 14,

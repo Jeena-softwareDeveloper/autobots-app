@@ -7,6 +7,7 @@ import {
   ChevronsRight,
   ChevronUp,
   EllipsisVertical,
+  Eraser,
   Folder,
   History,
   Home,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   BackHandler,
   Dimensions,
   ScrollView,
@@ -84,6 +86,7 @@ export function LeftAgentDrawer(): React.JSX.Element {
   const isOpen = useSidebarStore((s) => s.isOpen);
   const closeSidebar = useSidebarStore((s) => s.closeSidebar);
   const triggerHome = useSidebarStore((s) => s.triggerHome);
+  const triggerClearChat = useSidebarStore((s) => s.triggerClearChat);
 
   const profile = useAuthStore((s) => s.profile);
   const updateProfile = useAuthStore((s) => s.updateProfile);
@@ -364,6 +367,52 @@ export function LeftAgentDrawer(): React.JSX.Element {
                 >
                   Home
                 </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.76}
+                onPress={() => {
+                  lightTap();
+                  Alert.alert(
+                    'Clear chat?',
+                    "Today's messages will be cleared. Your schedules, automations and pending approvals stay safe.",
+                    [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Clear',
+                        style: 'destructive',
+                        onPress: () => {
+                          triggerClearChat();
+                          navigation.navigate('MainTabs', { screen: 'HomeTab' });
+                        }
+                      }
+                    ]
+                  );
+                }}
+                style={[styles.menuItemRow, { borderBottomColor: colors.border }]}
+                accessibilityRole="button"
+                accessibilityLabel="Clear today's chat"
+              >
+                <Eraser size={19} strokeWidth={1.9} color={colors.textPrimary} />
+                <View style={styles.flexOne}>
+                  <Text
+                    style={[
+                      styles.menuItemText,
+                      { fontSize: rf(14.5), color: colors.textPrimary }
+                    ]}
+                  >
+                    Clear Chat
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.conversationMeta,
+                      { fontSize: rf(11.5), color: colors.textMuted }
+                    ]}
+                  >
+                    Auto-clears daily at 12:00 AM
+                  </Text>
+                </View>
               </TouchableOpacity>
 
               <TouchableOpacity

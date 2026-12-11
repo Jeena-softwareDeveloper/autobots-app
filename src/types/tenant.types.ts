@@ -158,7 +158,7 @@ export interface TenantSkillRecord {
   configJson: Record<string, unknown> | null;
 }
 
-export interface TenantOnboardingPayload {
+export interface TenantOnboardingPayload extends BusinessIntake {
   ownerName?: string;
   businessName: string;
   industry: string;
@@ -176,6 +176,45 @@ export interface TenantOnboardingPayload {
   bankAccountHolder?: string;
   bankAccountNumber?: string;
   bankIfscCode?: string;
+}
+
+export type CustomerType = 'B2C' | 'B2B' | 'BOTH';
+export type ServiceArea = 'LOCAL' | 'STATE' | 'PAN_INDIA';
+export type PrimaryGoal = 'MORE_LEADS' | 'WHATSAPP_CLOSING' | 'PAYMENT_RECOVERY' | 'REPEAT_ORDERS';
+export type CustomerLanguage = 'ta_en' | 'tanglish' | 'hi' | 'en';
+export type BrandTone = 'FRIENDLY_LOCAL' | 'PROFESSIONAL' | 'URGENT_OFFER';
+
+export interface WorkingHours {
+  days: 'ALL_DAYS' | 'MON_SAT' | 'MON_FRI';
+  open: string;
+  close: string;
+}
+
+/** Structured business answers; anything skipped is filled by industry smart defaults on the server. */
+export interface BusinessIntake {
+  productsOrServices?: string;
+  priceRange?: string;
+  customerType?: CustomerType | null;
+  serviceArea?: ServiceArea | null;
+  targetCustomers?: string;
+  primaryGoal?: PrimaryGoal | null;
+  customerLanguages?: CustomerLanguage[];
+  brandTone?: BrandTone | null;
+  workingHours?: WorkingHours | null;
+  paymentLink?: string;
+}
+
+export interface AutoSetupSummary {
+  tenantId: string;
+  industryKey: string;
+  industryLabel: string;
+  aiSystemTone: string;
+  playbookSource: string;
+  quickActions: Array<{ key: string; label: string; prompt: string }>;
+  workflows: { total: number; on: number; waitingForApp: number; off: number };
+  dailyBriefing: { hourIst: number; status: string | null };
+  defaultedFields: string[];
+  aiPhase: 'completed' | 'scheduled' | 'skipped' | 'timed_out';
 }
 
 export interface TenantOnboardingResult {
@@ -205,6 +244,7 @@ export interface TenantOnboardingResult {
     updatedAt: string;
   };
   skills: TenantSkillRecord[];
+  setup?: AutoSetupSummary | null;
 }
 
 export interface KnowledgeDocument {
@@ -318,9 +358,19 @@ export interface OnboardingDraftState {
   bankAccountHolder: string;
   bankAccountNumber: string;
   bankIfscCode: string;
+  productsOrServices?: string;
+  priceRange?: string;
+  customerType?: CustomerType | null;
+  serviceArea?: ServiceArea | null;
+  targetCustomers?: string;
+  primaryGoal?: PrimaryGoal | null;
+  customerLanguages?: CustomerLanguage[];
+  brandTone?: BrandTone | null;
+  workingHours?: WorkingHours | null;
+  paymentLink?: string;
 }
 
-export interface SaveOnboardingDraftPayload {
+export interface SaveOnboardingDraftPayload extends BusinessIntake {
   ownerName?: string;
   businessName?: string;
   industry?: string;

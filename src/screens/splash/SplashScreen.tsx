@@ -1,79 +1,75 @@
+import { useQueryClient } from '@tanstack/react-query';
 import * as ExpoSplashScreen from 'expo-splash-screen';
-import React, { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { JeenuAvatar } from '../../components/ui/JeenuAvatar';
+import React, { useCallback, useEffect, useState } from 'react';
+import { StatusBar } from 'react-native';
+import { JeenuSplash } from '../../components/brand/JeenuSplash';
+import { prefetchDailyChat } from '../../services/dailyChatCache';
+import { workflowService } from '../../services/workflowService';
 import { useAuthStore } from '../../store/authStore';
-import { useResponsiveScale } from '../../theme/responsive';
-import { useAppTheme } from '../../theme/useAppTheme';
+import { useTenantStore } from '../../store/tenantStore';
 
 void ExpoSplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+/** Upper bound on the warm-up so a slow network never traps the user on the splash. */
+const WARMUP_BUDGET_MS = 4000;
+/** Long enough for Jeenu to collect all three items and burst them out as result chips. */
+const MIN_SPLASH_MS = 3700;
 
 export interface SplashScreenProps {
   onReady: () => void;
 }
 
 export function SplashScreen({ onReady }: SplashScreenProps): React.JSX.Element {
+  const queryClient = useQueryClient();
   const hydrateSession = useAuthStore((state) => state.hydrateSession);
-  const { colors } = useAppTheme();
-  const { rf } = useResponsiveScale();
-  const [hydrated, setHydrated] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [statusText, setStatusText] = useState('Waking up Jeenu...');
 
   useEffect(() => {
     let active = true;
-    void hydrateSession().finally(() => {
-      if (active) {
-        setHydrated(true);
+
+    const warmUp = async (): Promise<void> => {
+      await hydrateSession();
+      const tenantId = useTenantStore.getState().activeTenantId;
+      if (!active || useAuthStore.getState().status !== 'authenticated' || !tenantId) {
+        return;
       }
+      setStatusText('Loading your AI profile, workflows and today\'s chat...');
+      // Same query keys as the home screen, so it renders from cache instantly.
+      await Promise.allSettled([
+        queryClient.prefetchQuery({
+          queryKey: ['blueprint', tenantId],
+          queryFn: () => workflowService.getBlueprint(),
+          staleTime: 60000
+        }),
+        queryClient.prefetchQuery({
+          queryKey: ['workflows', tenantId],
+          queryFn: () => workflowService.listWorkflows(),
+          staleTime: 30000
+        }),
+        prefetchDailyChat(tenantId)
+      ]);
+    };
+
+    const budget = new Promise<void>((resolve) => setTimeout(resolve, WARMUP_BUDGET_MS));
+    const minimum = new Promise<void>((resolve) => setTimeout(resolve, MIN_SPLASH_MS));
+    void Promise.all([Promise.race([warmUp().catch(() => undefined), budget]), minimum]).finally(() => {
+      if (active) setReady(true);
     });
 
     return () => {
       active = false;
     };
-  }, [hydrateSession]);
+  }, [hydrateSession, queryClient]);
 
-  useEffect(() => {
-    if (hydrated) {
-      void ExpoSplashScreen.hideAsync().finally(() => {
-        onReady();
-      });
-    }
-  }, [hydrated, onReady]);
+  const handleLayout = useCallback(() => {
+    void ExpoSplashScreen.hideAsync().catch(() => undefined);
+  }, []);
 
   return (
-    <SafeAreaView
-      edges={['top', 'bottom', 'left', 'right']}
-      style={{ flex: 1, backgroundColor: colors.surface }}
-    >
-      <View className="flex-1 items-center justify-center px-8">
-        <JeenuAvatar size="lg" />
-        <Text
-          style={{
-            fontSize: rf(22),
-            fontWeight: '700',
-            letterSpacing: -0.4,
-            color: colors.textPrimary
-          }}
-          className="mt-3.5"
-        >
-          Testing AI
-        </Text>
-        <Text
-          style={{
-            fontSize: rf(13.5),
-            fontWeight: '500',
-            color: colors.textSecondary
-          }}
-          className="mt-1"
-        >
-          AI Business Manager
-        </Text>
-      </View>
-      <View className="items-center pb-8">
-        <Text style={{ fontSize: rf(12.5), color: colors.textMuted }}>
-          Powered by Jeenu
-        </Text>
-      </View>
-    </SafeAreaView>
+    <>
+      <StatusBar barStyle="light-content" />
+      <JeenuSplash ready={ready} statusText={statusText} onLayout={handleLayout} onFinish={onReady} />
+    </>
   );
 }

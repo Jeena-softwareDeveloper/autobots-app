@@ -1,4 +1,4 @@
-import { Bell, ListChecks } from 'lucide-react-native';
+import { Bell, Eraser, ListChecks } from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
@@ -16,6 +16,8 @@ export interface ChatHeaderProps {
   onPressMenu: () => void;
   onPressNotifications: () => void;
   onPressTasksHub?: () => void;
+  /** Clears today's chat bubbles; schedules and pending approvals are kept. */
+  onPressClearChat?: () => void;
   hasNotificationDot?: boolean;
   pendingFlowsCount?: number;
 }
@@ -26,6 +28,7 @@ export function ChatHeader({
   onPressMenu,
   onPressNotifications,
   onPressTasksHub,
+  onPressClearChat,
   hasNotificationDot = false,
   pendingFlowsCount = 0
 }: ChatHeaderProps): React.JSX.Element {
@@ -133,6 +136,22 @@ export function ChatHeader({
       </View>
 
       <View style={styles.rightCluster}>
+        {onPressClearChat ? (
+          <TouchableOpacity
+            activeOpacity={0.78}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            onPress={() => {
+              lightTap();
+              onPressClearChat();
+            }}
+            style={[styles.circleIconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            accessibilityRole="button"
+            accessibilityLabel="Clear chat"
+          >
+            <Eraser size={17} strokeWidth={2} color={colors.textPrimary} />
+          </TouchableOpacity>
+        ) : null}
+
         {onPressTasksHub ? (
           <TouchableOpacity
             activeOpacity={0.78}

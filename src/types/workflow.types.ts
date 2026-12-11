@@ -17,7 +17,8 @@ export type WorkflowNodeType =
   | 'create_task'
   | 'notify_owner'
   | 'broadcast_whatsapp'
-  | 'app_action';
+  | 'app_action'
+  | 'ai_call';
 
 export interface WorkflowStepSummary {
   id: string;
@@ -131,9 +132,39 @@ export interface BusinessBlueprint {
     actionsToday: number;
   };
   quickActions: BlueprintQuickAction[];
+  /** Optional so older servers without auto-setup still render. */
+  aiAgent?: BlueprintAiAgent;
   aiPersonalized: boolean;
   revealPending: boolean;
   generatedAt: string;
+}
+
+export interface BlueprintAiAgent {
+  persona: {
+    name: string;
+    role: string;
+    intro: string;
+    tone: string;
+    languages: string[];
+    doList: string[];
+    dontList: string[];
+  } | null;
+  qualification: { hot: string[]; warm: string[]; cold: string[] } | null;
+  offerIdeas: string[];
+  playbookSource: string;
+  followUpSchedule: Array<{ step: string; delay: string; purpose: string }>;
+  dailyBriefing: { hourIst: number; label: string; status: string | null };
+  businessProfile: {
+    productsOrServices: string;
+    priceRange: string | null;
+    primaryGoal: string;
+    primaryGoalLabel: string;
+    brandTone: string;
+    customerLanguages: string[];
+    workingHours: string;
+    paymentLine: string;
+    defaultedFields: string[];
+  };
 }
 
 export type AutopilotTier = 'AUTO' | 'APPROVAL' | 'INFO';

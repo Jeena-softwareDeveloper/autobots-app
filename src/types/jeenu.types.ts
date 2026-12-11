@@ -386,7 +386,17 @@ export interface JeenuChatSessionSummary {
   title: string;
   messageCount: number;
   lastMessagePreview: string;
+  archived?: boolean;
   updatedAt: string;
+  createdAt: string;
+}
+
+export interface JeenuPendingAction {
+  id: string;
+  appKey: string;
+  actionKey: string;
+  previewType: string;
+  title: string;
   createdAt: string;
 }
 
@@ -405,6 +415,17 @@ export interface JeenuChatHistoryResult {
   messages: JeenuPersistedMessage[];
   hasMore: boolean;
   nextCursor: string | null;
+  /** IST calendar date (YYYY-MM-DD) the visible chat belongs to. */
+  dayKey?: string;
+  rolledOverSessions?: number;
+  /** Unfinished cards from earlier days; shown only in Pending Flows, never as bubbles. */
+  pendingCarryOver?: JeenuPersistedMessage[];
+  pendingActions?: JeenuPendingAction[];
+}
+
+export interface JeenuClearChatResult {
+  archivedSessions: number;
+  history: JeenuChatHistoryResult;
 }
 
 export interface JeenuRecordHistoryPayload {

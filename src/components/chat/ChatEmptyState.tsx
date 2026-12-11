@@ -13,6 +13,8 @@ export interface ChatEmptyStateProps {
   disabled?: boolean;
   onPressVoiceBill?: () => void;
   onPressQuickPrompt?: (prompt: string) => void;
+  /** Greeting only, sized to sit above the morning's first cards (e.g. the 9 AM briefing). */
+  compact?: boolean;
 }
 
 const TILE_POSITIONS: ReadonlyArray<{
@@ -97,13 +99,13 @@ export function ChatJWallpaper(): React.JSX.Element {
   );
 }
 
-export function ChatEmptyState({ ownerName }: ChatEmptyStateProps): React.JSX.Element {
+export function ChatEmptyState({ ownerName, compact = false }: ChatEmptyStateProps): React.JSX.Element {
   const { colors } = useAppTheme();
   const { rf } = useResponsiveScale();
 
   return (
-    <View style={styles.container}>
-      <DancingBot height={220} width={260} />
+    <View style={compact ? styles.compactContainer : styles.container}>
+      {compact ? null : <DancingBot height={220} width={260} />}
       <Text style={[styles.greeting, { fontSize: rf(20), color: colors.textPrimary }]}>
         {ownerName ? `Vanakkam ${ownerName}!` : 'Vanakkam!'}
       </Text>
@@ -127,6 +129,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingBottom: 28
+  },
+  compactContainer: {
+    alignItems: 'center',
+    paddingTop: 12,
+    paddingBottom: 16
   },
   greeting: {
     marginTop: 4,

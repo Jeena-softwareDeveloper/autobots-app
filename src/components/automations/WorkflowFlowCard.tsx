@@ -5,6 +5,7 @@ import {
   GitBranch,
   Megaphone,
   MessageCircle,
+  PhoneCall,
   Plug,
   Sparkles,
   UserCheck,
@@ -33,13 +34,15 @@ const NODE_STYLE: Record<WorkflowNodeType, { color: string; Icon: typeof Zap }> 
   create_task: { color: '#EA580C', Icon: ClipboardCheck },
   notify_owner: { color: '#0EA5E9', Icon: Bell },
   broadcast_whatsapp: { color: '#DB2777', Icon: Megaphone },
-  app_action: { color: '#0F766E', Icon: Plug }
+  app_action: { color: '#0F766E', Icon: Plug },
+  ai_call: { color: '#9333EA', Icon: PhoneCall }
 };
 
 const APP_LABELS: Record<string, string> = {
   whatsapp: 'WhatsApp',
   meta_ads: 'Meta Ads',
-  upi: 'UPI'
+  upi: 'UPI',
+  ai_voice_call: 'AI Voice Call'
 };
 
 export function appLabel(appKey: string): string {

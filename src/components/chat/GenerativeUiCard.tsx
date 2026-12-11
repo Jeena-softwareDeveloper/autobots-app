@@ -1,11 +1,17 @@
 import {
   AlertTriangle,
   ArrowUpRight,
+  BarChart3,
+  Bell,
   CheckCircle2,
   Info,
-  Sparkles
+  Receipt,
+  Rocket,
+  Sparkles,
+  Users,
+  Wallet
 } from 'lucide-react-native';
-import React from 'react';
+import React, { useMemo } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { lightTap } from '../../native/haptics';
 import { useResponsiveScale } from '../../theme/responsive';
@@ -23,13 +29,62 @@ export interface GenerativeUiCardProps {
 // Approvals / consequential actions get the solid primary treatment; fetch & retry stay outlined.
 const PRIMARY_ROW_ACTION = /review|approve|confirm|accept|resolve|pay|publish|launch|send|submit/i;
 
+const ROW_ICONS: Record<string, React.ElementType> = {
+  sparkles: Sparkles,
+  chart: BarChart3,
+  users: Users,
+  wallet: Wallet,
+  receipt: Receipt,
+  rocket: Rocket,
+  alert: AlertTriangle,
+  bell: Bell
+};
+
+function clampWords(text: string, maxWords: number): string {
+  const words = text.replace(/\s+/g, ' ').trim().split(' ');
+  return words.length <= maxWords ? words.join(' ') : `${words.slice(0, maxWords).join(' ')}…`;
+}
+
+/** Mirrors the server copy budget so cached or third-party cards can't overflow the layout. */
+function fitCardToMobile(data: GenerativeUiWidgetData): GenerativeUiWidgetData {
+  return {
+    ...data,
+    title: clampWords(data.title ?? '', 5),
+    blocks: (data.blocks ?? []).map((block) => {
+      switch (block.kind) {
+        case 'metrics':
+          return { ...block, items: block.items.slice(0, 4) };
+        case 'bars':
+          return { ...block, items: block.items.slice(0, 6) };
+        case 'rows':
+          return {
+            ...block,
+            items: block.items.slice(0, 6).map((row) => ({
+              ...row,
+              ...(row.actionLabel ? { actionLabel: clampWords(row.actionLabel, 2) } : {})
+            }))
+          };
+        case 'callout':
+          return {
+            ...block,
+            text: clampWords(block.text, 15),
+            ...(block.actionLabel ? { actionLabel: clampWords(block.actionLabel, 2) } : {})
+          };
+        default:
+          return { ...block, buttons: (block.buttons ?? []).slice(0, 4) };
+      }
+    })
+  };
+}
+
 export function GenerativeUiCard({
-  data,
+  data: rawData,
   onRunPrompt,
   onRowAction
 }: GenerativeUiCardProps): React.JSX.Element | null {
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
+  const data = useMemo(() => (rawData ? fitCardToMobile(rawData) : null), [rawData]);
 
   const resolveToneColors = (tone?: 'default' | 'success' | 'warning' | 'info') => {
     if (tone === 'success') {
@@ -60,20 +115,8 @@ export function GenerativeUiCard({
     };
   };
 
-  const ROW_ICONS: Record<string, React.ElementType> = {
-    sparkles: Sparkles,
-    chart: Sparkles,
-    users: Sparkles,
-    wallet: Sparkles,
-    receipt: Sparkles,
-    rocket: Sparkles,
-    alert: AlertTriangle,
-    bell: Sparkles
-  };
-
   const renderRowIcon = (row: { icon?: string; tone?: 'default' | 'success' | 'warning' }) => {
-    const Icon =
-      ROW_ICONS[row.icon ?? (row.tone === 'success' ? 'alert' : 'sparkles')] ?? Sparkles;
+    const Icon = ROW_ICONS[row.icon ?? (row.tone === 'warning' ? 'alert' : 'sparkles')] ?? Sparkles;
     const tColor = resolveToneColors(row.tone);
     const iconColor = row.tone && row.tone !== 'default' ? tColor.text : colors.textPrimary;
     return <Icon size={16} strokeWidth={2.1} color={iconColor} />;

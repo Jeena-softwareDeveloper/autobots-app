@@ -4,7 +4,8 @@ import {
   CheckCircle2,
   MessageSquare,
   Phone,
-  Send
+  Send,
+  Sparkles
 } from 'lucide-react-native';
 import React, { useRef } from 'react';
 import {
@@ -28,6 +29,7 @@ import type { Lead, LeadStatus } from '../../types/lead.types';
 import { formatPaiseToInr } from '../../utils/currency';
 import { formatShortDate, formatTimeAgoOrClock } from '../../utils/date';
 import { formatDisplayPhone } from '../../utils/phone';
+import { AiCallStatusRow } from './AiCallStatusRow';
 
 export interface LeadCardProps {
   lead: Lead;
@@ -43,6 +45,8 @@ export interface LeadCardProps {
   onPressMarkWon?: () => void;
   /** Overrides the default dialer launch, e.g. to prompt for a call outcome afterwards. */
   onPressCall?: () => void;
+  onPressAiCall?: () => void;
+  aiCallLoading?: boolean;
 }
 
 const LEAD_STATUS_MAP: Record<
@@ -91,12 +95,16 @@ export function LeadCard({
   onPressWhatsApp,
   onPressLogCall,
   onPressMarkWon,
-  onPressCall
+  onPressCall,
+  onPressAiCall,
+  aiCallLoading = false
 }: LeadCardProps): React.JSX.Element {
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
   const swipeRef = useRef<SwipeableMethods>(null);
   const isWon = lead.status === 'WON' || lead.status === 'CONVERTED';
+  const isClosed = isWon || lead.status === 'LOST';
+  const aiCallInProgress = lead.latestAiCall?.status === 'INITIATED';
 
   const meta = LEAD_STATUS_MAP[lead.status] ?? {
     statusKey: 'off' as UnifiedStatusKey,
@@ -329,6 +337,8 @@ export function LeadCard({
               </Text>
             ) : null}
 
+            {lead.latestAiCall && !selectionMode ? <AiCallStatusRow call={lead.latestAiCall} /> : null}
+
             {!selectionMode ? (
               <View style={styles.quickActionBar}>
                 <TouchableOpacity
@@ -399,6 +409,43 @@ export function LeadCard({
                     </>
                   )}
                 </TouchableOpacity>
+
+                {onPressAiCall && !isClosed ? (
+                  <TouchableOpacity
+                    activeOpacity={0.82}
+                    disabled={aiCallLoading || aiCallInProgress}
+                    onPress={() => {
+                      lightTap();
+                      onPressAiCall();
+                    }}
+                    style={[
+                      styles.actionChip,
+                      {
+                        backgroundColor: isDark ? '#2E1065' : '#F5F3FF',
+                        borderColor: isDark ? '#5B21B6' : '#DDD6FE',
+                        opacity: aiCallInProgress ? 0.6 : 1
+                      }
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`AI call ${lead.contactName}`}
+                  >
+                    {aiCallLoading ? (
+                      <ActivityIndicator size="small" color={isDark ? '#C4B5FD' : '#7C3AED'} />
+                    ) : (
+                      <>
+                        <Sparkles size={12.5} strokeWidth={2.2} color={isDark ? '#C4B5FD' : '#7C3AED'} />
+                        <Text
+                          style={[
+                            styles.actionChipText,
+                            { fontSize: rf(11.5), color: isDark ? '#C4B5FD' : '#6D28D9' }
+                          ]}
+                        >
+                          {aiCallInProgress ? 'Calling…' : 'AI Call'}
+                        </Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                ) : null}
 
                 {onPressLogCall ? (
                   <TouchableOpacity

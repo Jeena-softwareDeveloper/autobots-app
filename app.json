@@ -8,7 +8,7 @@
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
-      "backgroundColor": "#FFFFFF",
+      "backgroundColor": "#090D16",
       "resizeMode": "contain"
     },
     "ios": {

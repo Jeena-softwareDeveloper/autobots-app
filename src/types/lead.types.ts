@@ -1,3 +1,5 @@
+import type { InvalidateScreenTarget } from './jeenu.types';
+
 export type LeadStatus =
   | 'NEW'
   | 'AI_CHATTING'
@@ -23,6 +25,42 @@ export interface LeadActivity {
   dealAmountPaise: string | null;
   nextFollowUpAt: string | null;
   createdAt: string;
+}
+
+export type AiCallStatus = 'INITIATED' | 'COMPLETED' | 'FAILED';
+
+export type AiCallOutcome = 'INTERESTED' | 'CALLBACK_REQUESTED' | 'NOT_INTERESTED' | 'NO_ANSWER';
+
+export interface AiVoiceCall {
+  id: string;
+  leadId: string;
+  provider: string;
+  mode: string;
+  providerCallId: string | null;
+  status: AiCallStatus;
+  outcome: AiCallOutcome | null;
+  source: string;
+  languageCode: string;
+  objective: string | null;
+  durationSec: number | null;
+  summary: string | null;
+  transcript: string | null;
+  recordingUrl: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface StartAiCallResponse {
+  callId: string;
+  providerCallId: string;
+  status: 'INITIATED';
+  provider: string;
+  languageCode: string;
+  languageStyle: 'TAMIL' | 'TANGLISH' | 'ENGLISH';
+  openingLine: string;
+  objective: string;
+  invalidateScreens: InvalidateScreenTarget[];
 }
 
 export interface LogLeadActivityPayload {
@@ -64,6 +102,7 @@ export interface Lead {
   createdAt: string;
   updatedAt: string;
   activities?: LeadActivity[];
+  latestAiCall?: AiVoiceCall | null;
   source: {
     code: string;
     label: string;

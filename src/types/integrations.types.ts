@@ -35,6 +35,11 @@ export interface IntegrationCatalogItem {
   hasPlatformCredentials: boolean;
   isSuggested?: boolean;
   suggestionRank?: number | null;
+  /** First-class piece in the server registry (the v1 growth stack). */
+  isCore?: boolean;
+  tagline?: string | null;
+  /** Can be switched on with platform-managed keys via `/auto-create`. */
+  supportsAutoCreate?: boolean;
   connected: boolean;
   skillEnabled?: boolean;
   externalAccountId: string | null;
@@ -42,6 +47,14 @@ export interface IntegrationCatalogItem {
   credentialFields: IntegrationCredentialField[];
   actions: IntegrationActionSummary[];
   updatedAt: string | null;
+}
+
+export interface AutoCreateIntegrationResponse {
+  mode: 'CONNECTED';
+  appKey: string;
+  connected: true;
+  accountLabel: string;
+  managed: true;
 }
 
 export type ConnectIntegrationResponse =

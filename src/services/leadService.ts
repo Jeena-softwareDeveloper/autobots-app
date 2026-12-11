@@ -1,5 +1,6 @@
 import type { ApiSuccessResponse, CursorPage } from '../types/api.types';
 import type {
+  AiVoiceCall,
   CaptureLeadPayload,
   CaptureLeadResponse,
   CreateLeadPayload,
@@ -8,6 +9,7 @@ import type {
   Lead,
   ListLeadsParams,
   LogLeadActivityPayload,
+  StartAiCallResponse,
   UpdateLeadPayload
 } from '../types/lead.types';
 import { apiClient } from './apiClient';
@@ -62,6 +64,21 @@ export const leadService = {
       payload
     );
     return response.data.data;
+  },
+
+  async startAiCall(leadId: string, objective?: string): Promise<StartAiCallResponse> {
+    const response = await apiClient.post<ApiSuccessResponse<StartAiCallResponse>>(
+      `/leads/${encodeURIComponent(leadId)}/ai-call`,
+      objective ? { objective } : {}
+    );
+    return response.data.data;
+  },
+
+  async listAiCalls(leadId: string): Promise<AiVoiceCall[]> {
+    const response = await apiClient.get<ApiSuccessResponse<{ calls: AiVoiceCall[] }>>(
+      `/leads/${encodeURIComponent(leadId)}/ai-calls`
+    );
+    return response.data.data.calls;
   },
 
   async launchOutreach(

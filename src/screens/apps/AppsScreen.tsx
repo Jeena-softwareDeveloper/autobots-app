@@ -45,10 +45,7 @@ import type {
   IntegrationCatalogItem,
   IntegrationCategory
 } from '../../types/integrations.types';
-import {
-  buildSuggestedAppsForBusiness,
-  ESSENTIAL_SMB_APP_KEYS
-} from '../../utils/appSuggestions';
+import { buildSuggestedAppsForBusiness, isCoreApp } from '../../utils/appSuggestions';
 
 type FilterChipKey =
   | 'SUGGESTIONS'
@@ -70,10 +67,8 @@ export interface AppsScreenProps {
   embedded?: boolean;
 }
 
-const CORE_V1_APP_KEYS: ReadonlySet<string> = new Set(['meta_ads', 'whatsapp']);
-
 function isPrimaryV1App(item: IntegrationCatalogItem): boolean {
-  return CORE_V1_APP_KEYS.has(item.appKey) || item.connected;
+  return isCoreApp(item) || item.connected;
 }
 
 const FILTER_CHIPS: Array<{ key: FilterChipKey; label: string }> = [
@@ -256,7 +251,7 @@ export function AppsScreen({
     const essentialOnly = apps.filter(
       (item) =>
         item.connected ||
-        ESSENTIAL_SMB_APP_KEYS.has(item.appKey) ||
+        isCoreApp(item) ||
         (focusAppKey ? item.appKey === focusAppKey : false)
     );
     if (essentialOnly.length > 0) {
@@ -353,6 +348,28 @@ export function AppsScreen({
             error instanceof Error
               ? error.message
               : `Failed to initiate ${item.displayName} connection`
+        });
+      } finally {
+        setBusyAppKey(null);
+      }
+    },
+    [invalidateIntegrationQueries, showToast]
+  );
+
+  const handleAutoCreate = useCallback(
+    async (item: IntegrationCatalogItem) => {
+      lightTap();
+      setBusyAppKey(item.appKey);
+      try {
+        const res = await integrationsService.autoCreateApp(item.appKey);
+        successPulse();
+        await invalidateIntegrationQueries();
+        showToast({ type: 'success', message: `${res.accountLabel} is on` });
+      } catch (error) {
+        errorPulse();
+        showToast({
+          type: 'error',
+          message: error instanceof Error ? error.message : `Unable to enable ${item.displayName}`
         });
       } finally {
         setBusyAppKey(null);
@@ -527,7 +544,7 @@ export function AppsScreen({
         merged.push(item);
       }
     };
-    businessApps.filter((item) => CORE_V1_APP_KEYS.has(item.appKey)).forEach(pushUnique);
+    businessApps.filter(isCoreApp).forEach(pushUnique);
     businessApps.filter((item) => item.connected).forEach(pushUnique);
     suggestedApps.forEach(pushUnique);
     return merged;
@@ -554,7 +571,7 @@ export function AppsScreen({
       baseList = businessApps.filter((item) => item.connected);
     } else if (selectedChip === 'SUGGESTIONS') {
       baseList =
-        showSecondaryApps || (focusAppKey && !CORE_V1_APP_KEYS.has(focusAppKey))
+        showSecondaryApps || (focusAppKey && !isCoreApp(apps.find((item) => item.appKey === focusAppKey)))
           ? growthStackApps
           : growthStackApps.filter(isPrimaryV1App);
     } else if (selectedChip === 'ALL') {
@@ -998,13 +1015,10 @@ export function AppsScreen({
                             { fontSize: rf(11.5), color: colors.textSecondary }
                           ]}
                         >
-                          {item.appKey === 'meta_ads'
-                            ? 'Capture instant ad leads into Jeenu CRM'
-                            : item.appKey === 'whatsapp'
-                              ? 'AI qualification & auto follow-up to sale'
-                              : ESSENTIAL_SMB_APP_KEYS.has(item.appKey)
-                                ? 'Primary v1.0 Growth Stack'
-                                : 'Secondary integration · More coming in v2'}
+                          {item.tagline ??
+                            (isCoreApp(item)
+                              ? 'Primary v1.0 Growth Stack'
+                              : 'Secondary integration · More coming in v2')}
                         </Text>
                       )}
                     </View>
@@ -1020,15 +1034,27 @@ export function AppsScreen({
                     />
                   ) : (
                     <Button
-                      label={!item.isEnabled ? 'Disabled' : 'Connect'}
-                      variant={item.isEnabled ? 'primary' : 'outline'}
-                      loading={isBusy}
+                      label={!item.isEnabled ? 'Disabled' : item.supportsAutoCreate ? 'Own key' : 'Connect'}
+                      variant={item.isEnabled && !item.supportsAutoCreate ? 'primary' : 'outline'}
+                      loading={isBusy && !item.supportsAutoCreate}
                       disabled={isBusy || !item.isEnabled}
                       onPress={() => handlePressConnect(item)}
                       style={styles.cardActionButton}
                     />
                   )}
                 </View>
+                {!item.connected && item.supportsAutoCreate && item.isEnabled ? (
+                  <Button
+                    label="Enable Managed AI Calling"
+                    variant="primary"
+                    loading={isBusy}
+                    disabled={isBusy}
+                    onPress={() => {
+                      void handleAutoCreate(item);
+                    }}
+                    style={styles.managedButton}
+                  />
+                ) : null}
               </View>
             );
           }}
@@ -1220,6 +1246,10 @@ const styles = StyleSheet.create({
     minHeight: 38,
     paddingHorizontal: 14,
     flexShrink: 0
+  },
+  managedButton: {
+    marginTop: 12,
+    minHeight: 42
   },
   modalBody: {
     gap: 12

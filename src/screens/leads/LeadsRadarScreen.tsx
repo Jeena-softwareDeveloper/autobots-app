@@ -9,6 +9,7 @@ import {
 import { MessageSquare, Send, Users, X } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
+  Alert,
   FlatList,
   Linking,
   StyleSheet,
@@ -37,6 +38,7 @@ import { BOT_BRAND } from '../../config/brand';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import { useCallThenLogOutcome } from '../../native/useCallThenLogOutcome';
 import type { AppStackParamList } from '../../navigation/navigationTypes';
+import { ApiClientError } from '../../services/apiClient';
 import { leadService } from '../../services/leadService';
 import { tenantService } from '../../services/tenantService';
 import { useTenantStore } from '../../store/tenantStore';
@@ -45,6 +47,8 @@ import { useResponsiveScale } from '../../theme/responsive';
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
 import type { Lead, LogLeadActivityPayload } from '../../types/lead.types';
+
+const AI_CALL_POLL_MS = 8000;
 
 export interface LeadsRadarScreenProps {
   embedded?: boolean;
@@ -98,7 +102,13 @@ export function LeadsRadarScreen({
       }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    enabled: Boolean(activeTenantId)
+    enabled: Boolean(activeTenantId),
+    refetchInterval: (query) =>
+      query.state.data?.pages.some((page) =>
+        page.items.some((lead) => lead.latestAiCall?.status === 'INITIATED')
+      )
+        ? AI_CALL_POLL_MS
+        : false
   });
 
   const leads = useMemo(
@@ -151,6 +161,43 @@ export function LeadsRadarScreen({
       showToast({ type: 'error', message: error.message });
     }
   });
+
+  const aiCallMutation = useMutation({
+    mutationFn: (lead: Lead) => leadService.startAiCall(lead.id),
+    onSuccess: (res, lead) => {
+      successPulse();
+      const targets = new Set(res.invalidateScreens);
+      if (targets.has('LEADS')) {
+        void queryClient.invalidateQueries({ queryKey: ['leads', activeTenantId] });
+      }
+      if (targets.has('LIVE_ACTIVITIES')) {
+        void queryClient.invalidateQueries({ queryKey: ['activities-live', activeTenantId] });
+      }
+      showToast({
+        type: 'success',
+        message: `${BOT_BRAND.name} AI is calling ${lead.contactName.split(' ')[0] || lead.contactName}…`
+      });
+    },
+    onError: (error: Error) => {
+      errorPulse();
+      const code = error instanceof ApiClientError ? error.code : '';
+      if (code === 'INTEGRATION_NOT_CONNECTED' || code === 'VOICE_BYOK_INCOMPLETE') {
+        navigation.navigate('Apps', { focusAppKey: 'ai_voice_call' });
+      }
+      showToast({ type: 'error', message: error.message });
+    }
+  });
+
+  const handleAiCall = (lead: Lead): void => {
+    Alert.alert(
+      `AI call ${lead.contactName}?`,
+      `${BOT_BRAND.name} will call in Tamil / English, answer questions and update this lead with the result.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Call now', onPress: () => aiCallMutation.mutate(lead) }
+      ]
+    );
+  };
 
   const handleOpenWhatsApp = (lead: Lead): void => {
     if (lead.conversation?.id) {
@@ -284,6 +331,8 @@ export function LeadsRadarScreen({
               }}
               onPressWhatsApp={() => handleOpenWhatsApp(item)}
               onPressCall={() => callThenLogOutcome(item.contactPhone, item)}
+              onPressAiCall={() => handleAiCall(item)}
+              aiCallLoading={aiCallMutation.isPending && aiCallMutation.variables?.id === item.id}
               onPressLogCall={() => {
                 setActivityModalMode('CALL_LOG');
                 setActivityModalLead(item);

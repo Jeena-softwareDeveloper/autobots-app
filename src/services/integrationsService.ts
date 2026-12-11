@@ -2,6 +2,7 @@ import type { ApiSuccessResponse } from '../types/api.types';
 import type {
   AppLiveDashboardPayload,
   AppLiveLiveActionResult,
+  AutoCreateIntegrationResponse,
   ConnectIntegrationPayload,
   ConnectIntegrationResponse,
   IntegrationCatalogItem
@@ -23,6 +24,15 @@ export const integrationsService = {
     const response = await apiClient.post<ApiSuccessResponse<ConnectIntegrationResponse>>(
       `/integrations/${encodeURIComponent(appKey)}/connect`,
       payload ?? {}
+    );
+    return response.data.data;
+  },
+
+  /** 1-tap managed activation using platform keys (e.g. AI Voice Call). */
+  async autoCreateApp(appKey: string): Promise<AutoCreateIntegrationResponse> {
+    const response = await apiClient.post<ApiSuccessResponse<AutoCreateIntegrationResponse>>(
+      `/integrations/${encodeURIComponent(appKey)}/auto-create`,
+      {}
     );
     return response.data.data;
   },

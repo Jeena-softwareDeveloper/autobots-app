@@ -4,6 +4,7 @@ import type {
   JeenuApproveResult,
   JeenuChatHistoryResult,
   JeenuChatPayload,
+  JeenuClearChatResult,
   JeenuChatResult,
   JeenuQuickActionsResult,
   JeenuRecordHistoryPayload,
@@ -54,6 +55,11 @@ export const jeenuService = {
     const response = await apiClient.post<
       ApiSuccessResponse<{ sessionId: string; messageIds: string[] }>
     >('/jeenu/history/record', payload);
+    return response.data.data;
+  },
+
+  async clearChat(): Promise<JeenuClearChatResult> {
+    const response = await apiClient.post<ApiSuccessResponse<JeenuClearChatResult>>('/jeenu/chat/clear');
     return response.data.data;
   },
 

@@ -1,6 +1,17 @@
-import React from 'react';
-import { Image, View } from 'react-native';
-import botAvatar from '../../assets/images/jeenu_bot_avatar.png';
+import React, { useEffect, useState } from 'react';
+import { AccessibilityInfo, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withSequence,
+  withTiming
+} from 'react-native-reanimated';
+import avatarBody from '../../assets/images/jeenu_avatar_body.png';
+import avatarEyes from '../../assets/images/jeenu_avatar_eyes.png';
 
 export interface JeenuAvatarProps {
   size?: 'sm' | 'md' | 'lg';
@@ -14,22 +25,55 @@ const SIZE_CONFIG = {
   lg: { diameter: 64 }
 } as const;
 
+/** Eye centre measured on the 192px avatar source. */
+const EYE_ORIGIN = '50% 49%';
+
 export function JeenuAvatar({
   size = 'md',
   className = ''
 }: JeenuAvatarProps): React.JSX.Element {
   const { diameter } = SIZE_CONFIG[size];
+  const blink = useSharedValue(1);
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (reduceMotion) {
+      blink.value = 1;
+      return;
+    }
+    const close = () => withTiming(0.08, { duration: 70, easing: Easing.in(Easing.quad) });
+    const open = () => withTiming(1, { duration: 120, easing: Easing.out(Easing.quad) });
+    // Random start so several avatars on screen never blink in unison.
+    const offset = 400 + Math.floor(Math.random() * 2600);
+    blink.value = withDelay(
+      offset,
+      withRepeat(
+        withSequence(close(), open(), withDelay(2600, close()), open(), withDelay(110, close()), open(), withDelay(3200, withTiming(1, { duration: 1 }))),
+        -1,
+        false
+      )
+    );
+    return () => cancelAnimation(blink);
+  }, [blink, reduceMotion]);
+
+  const eyesStyle = useAnimatedStyle(() => ({ transform: [{ scaleY: blink.value }] }));
 
   return (
     <View
       style={{ width: diameter, height: diameter, backgroundColor: '#18181B' }}
       className={`overflow-hidden rounded-full ${className}`}
+      accessible
+      accessibilityLabel="Jeenu"
     >
-      <Image
-        source={botAvatar}
-        style={{ width: diameter, height: diameter }}
+      <Animated.Image source={avatarBody} style={{ position: 'absolute', width: diameter, height: diameter }} resizeMode="cover" />
+      <Animated.Image
+        source={avatarEyes}
+        style={[{ position: 'absolute', width: diameter, height: diameter, transformOrigin: EYE_ORIGIN }, eyesStyle]}
         resizeMode="cover"
-        accessibilityLabel="Jeenu"
       />
     </View>
   );
