@@ -1,5 +1,5 @@
 import React from 'react';
-import { BOT_BRAND } from '../../config/brand';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { Badge, type BadgeTone } from './Badge';
 
 export interface StatusPillProps {
@@ -9,7 +9,7 @@ export interface StatusPillProps {
 
 const STATUS_MAP: Record<string, { label: string; tone: BadgeTone }> = {
   NEW: { label: 'New', tone: 'info' },
-  AI_CHATTING: { label: `${BOT_BRAND.name} Chatting`, tone: 'primary' },
+  AI_CHATTING: { label: '{assistant} Chatting', tone: 'primary' },
   HOT: { label: 'Hot Lead', tone: 'warning' },
   QUALIFIED: { label: 'Qualified', tone: 'warning' },
   FOLLOW_UP: { label: 'Follow-Up', tone: 'primary' },
@@ -37,10 +37,11 @@ export function StatusPill({
   status,
   className = ''
 }: StatusPillProps): React.JSX.Element {
+  const assistantName = useAssistantName();
   const resolved = STATUS_MAP[status] ?? {
     label: status.replace(/_/g, ' '),
     tone: 'neutral' as BadgeTone
   };
 
-  return <Badge label={resolved.label} tone={resolved.tone} className={className} />;
+  return <Badge label={resolved.label.replace('{assistant}', assistantName)} tone={resolved.tone} className={className} />;
 }

@@ -333,6 +333,8 @@ export interface JeenuChatResult {
   intent: JeenuIntent;
   uiWidget: JeenuUiWidget | null;
   invalidateScreens?: InvalidateScreenTarget[];
+  /** Current assistant name (null until named); changes when the owner renames it in chat. */
+  assistantName?: string | null;
 }
 
 export interface JeenuTasksHubPendingApproval {
@@ -411,6 +413,7 @@ export interface JeenuPersistedMessage {
 
 export interface JeenuChatHistoryResult {
   sessionId: string | null;
+  assistantName?: string | null;
   sessions: JeenuChatSessionSummary[];
   messages: JeenuPersistedMessage[];
   hasMore: boolean;

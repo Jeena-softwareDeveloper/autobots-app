@@ -12,6 +12,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import avatarBody from '../../assets/images/jeenu_avatar_body.png';
 import avatarEyes from '../../assets/images/jeenu_avatar_eyes.png';
+import { useAssistantName } from '../../store/assistantNameStore';
 
 export interface JeenuAvatarProps {
   size?: 'sm' | 'md' | 'lg';
@@ -33,6 +34,7 @@ export function JeenuAvatar({
   className = ''
 }: JeenuAvatarProps): React.JSX.Element {
   const { diameter } = SIZE_CONFIG[size];
+  const assistantName = useAssistantName();
   const blink = useSharedValue(1);
   const [reduceMotion, setReduceMotion] = useState(false);
 
@@ -67,7 +69,7 @@ export function JeenuAvatar({
       style={{ width: diameter, height: diameter, backgroundColor: '#18181B' }}
       className={`overflow-hidden rounded-full ${className}`}
       accessible
-      accessibilityLabel="Jeenu"
+      accessibilityLabel={assistantName}
     >
       <Animated.Image source={avatarBody} style={{ position: 'absolute', width: diameter, height: diameter }} resizeMode="cover" />
       <Animated.Image

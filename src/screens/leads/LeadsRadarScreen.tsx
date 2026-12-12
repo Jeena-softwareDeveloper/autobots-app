@@ -34,7 +34,7 @@ import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Loader } from '../../components/ui/Loader';
 import { SearchInput } from '../../components/ui/SearchInput';
-import { BOT_BRAND } from '../../config/brand';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import { useCallThenLogOutcome } from '../../native/useCallThenLogOutcome';
 import type { AppStackParamList } from '../../navigation/navigationTypes';
@@ -57,6 +57,7 @@ export interface LeadsRadarScreenProps {
 export function LeadsRadarScreen({
   embedded = false
 }: LeadsRadarScreenProps = {}): React.JSX.Element {
+  const assistantName = useAssistantName();
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const queryClient = useQueryClient();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
@@ -124,7 +125,7 @@ export function LeadsRadarScreen({
       setSelectedLeadIds([]);
       showToast({
         type: 'success',
-        message: `${BOT_BRAND.name} queued outreach for ${res.queuedCount} lead(s)`
+        message: `${assistantName} queued outreach for ${res.queuedCount} lead(s)`
       });
     },
     onError: (error: Error) => {
@@ -175,7 +176,7 @@ export function LeadsRadarScreen({
       }
       showToast({
         type: 'success',
-        message: `${BOT_BRAND.name} AI is calling ${lead.contactName.split(' ')[0] || lead.contactName}…`
+        message: `${assistantName} is calling ${lead.contactName.split(' ')[0] || lead.contactName}…`
       });
     },
     onError: (error: Error) => {
@@ -191,7 +192,7 @@ export function LeadsRadarScreen({
   const handleAiCall = (lead: Lead): void => {
     Alert.alert(
       `AI call ${lead.contactName}?`,
-      `${BOT_BRAND.name} will call in Tamil / English, answer questions and update this lead with the result.`,
+      `${assistantName} will call in Tamil / English, answer questions and update this lead with the result.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Call now', onPress: () => aiCallMutation.mutate(lead) }
@@ -375,7 +376,7 @@ export function LeadsRadarScreen({
               onPress={() => setSelectedLeadIds([])}
             />
             <Button
-              label={`Ask ${BOT_BRAND.name} (${selectedLeadIds.length})`}
+              label={`Ask ${assistantName} (${selectedLeadIds.length})`}
               variant="primary"
               loading={outreachMutation.isPending}
               leftIcon={<Send size={15} strokeWidth={1.75} color="#FFFFFF" />}

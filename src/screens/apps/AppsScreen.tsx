@@ -35,6 +35,7 @@ import { launchOAuthFlow } from '../../native/oauthBrowser';
 import { integrationsService } from '../../services/integrationsService';
 import { tenantService } from '../../services/tenantService';
 import { workflowService } from '../../services/workflowService';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
 import { useResponsiveScale } from '../../theme/responsive';
@@ -158,6 +159,7 @@ export function AppsScreen({
   const queryClient = useQueryClient();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
   const activeTenant = useTenantStore((s) => s.activeTenant);
+  const assistantName = useAssistantName();
   const showToast = useToastStore((s) => s.showToast);
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
@@ -489,7 +491,7 @@ export function AppsScreen({
     lightTap();
     Alert.alert(
       `Disconnect ${item.displayName}?`,
-      `Jeenu will stop running automated ${item.displayName} actions until reconnected.`,
+      `${assistantName} will stop running automated ${item.displayName} actions until reconnected.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {

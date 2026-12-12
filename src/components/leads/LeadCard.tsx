@@ -19,7 +19,7 @@ import {
 import ReanimatedSwipeable, {
   type SwipeableMethods
 } from 'react-native-gesture-handler/ReanimatedSwipeable';
-import { BOT_BRAND } from '../../config/brand';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { lightTap } from '../../native/haptics';
 import { useResponsiveScale } from '../../theme/responsive';
 import { getStatusPalette, type UnifiedStatusKey } from '../../theme/statusTokens';
@@ -99,6 +99,7 @@ export function LeadCard({
   onPressAiCall,
   aiCallLoading = false
 }: LeadCardProps): React.JSX.Element {
+  const assistantName = useAssistantName();
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
   const swipeRef = useRef<SwipeableMethods>(null);
@@ -161,7 +162,7 @@ export function LeadCard({
         >
           <Send size={18} strokeWidth={2.1} color="#FFFFFF" />
           <Text style={[styles.swipeBtnText, { fontSize: rf(12) }]}>
-            {BOT_BRAND.name}
+            {assistantName}
           </Text>
         </TouchableOpacity>
       ) : null}

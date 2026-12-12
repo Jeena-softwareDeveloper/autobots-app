@@ -22,7 +22,7 @@ import { Loader } from '../../components/ui/Loader';
 import { StatusPill } from '../../components/ui/StatusPill';
 import { ToggleSwitch } from '../../components/ui/ToggleSwitch';
 import { COLORS } from '../../config/theme';
-import { BOT_BRAND } from '../../config/brand';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import { useCallThenLogOutcome } from '../../native/useCallThenLogOutcome';
 import type { AppStackParamList } from '../../navigation/navigationTypes';
@@ -50,6 +50,7 @@ const STATUS_OPTIONS: LeadStatus[] = [
 ];
 
 export function LeadDetailScreen({ navigation, route }: Props): React.JSX.Element {
+  const assistantName = useAssistantName();
   const { leadId } = route.params;
   const queryClient = useQueryClient();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
@@ -88,7 +89,7 @@ export function LeadDetailScreen({ navigation, route }: Props): React.JSX.Elemen
     mutationFn: () => leadService.launchOutreach([leadId]),
     onSuccess: () => {
       successPulse();
-      showToast({ type: 'success', message: `${BOT_BRAND.name} outreach queued` });
+      showToast({ type: 'success', message: `${assistantName} outreach queued` });
     },
     onError: (error: Error) => {
       errorPulse();
@@ -214,7 +215,7 @@ export function LeadDetailScreen({ navigation, route }: Props): React.JSX.Elemen
           {lead.aiSummary ? (
             <Card>
               <Text className="font-heading text-sm text-ink">
-                {BOT_BRAND.name} Summary
+                {assistantName} Summary
               </Text>
               <Text className="mt-1.5 font-sans text-sm leading-5 text-secondary">
                 {lead.aiSummary}
@@ -224,8 +225,8 @@ export function LeadDetailScreen({ navigation, route }: Props): React.JSX.Elemen
 
           <Card>
             <ToggleSwitch
-              label={`${BOT_BRAND.name} Auto-Reply`}
-              description={`Allow ${BOT_BRAND.name} to reply automatically on WhatsApp`}
+              label={`${assistantName} Auto-Reply`}
+              description={`Allow ${assistantName} to reply automatically on WhatsApp`}
               value={lead.aiAutoReply}
               disabled={updateMutation.isPending}
               onValueChange={(nextValue) =>
@@ -303,7 +304,7 @@ export function LeadDetailScreen({ navigation, route }: Props): React.JSX.Elemen
           <View className="gap-2.5">
             {lead.conversation ? (
               <Button
-                label={`Open ${BOT_BRAND.name} Chat`}
+                label={`Open ${assistantName} Chat`}
                 variant="primary"
                 leftIcon={<MessageSquare size={16} color="#FFFFFF" />}
                 onPress={() =>
@@ -317,7 +318,7 @@ export function LeadDetailScreen({ navigation, route }: Props): React.JSX.Elemen
               />
             ) : (
               <Button
-                label={`Let ${BOT_BRAND.name} Message`}
+                label={`Let ${assistantName} Message`}
                 variant="primary"
                 loading={outreachMutation.isPending}
                 leftIcon={<Send size={16} color="#FFFFFF" />}

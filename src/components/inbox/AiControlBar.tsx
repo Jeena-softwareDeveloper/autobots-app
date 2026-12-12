@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { BOT_BRAND } from '../../config/brand';
 import { COLORS } from '../../config/theme';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { ToggleSwitch } from '../ui/ToggleSwitch';
 
 export interface AiControlBarProps {
@@ -15,6 +15,7 @@ export function AiControlBar({
   disabled = false,
   onToggle
 }: AiControlBarProps): React.JSX.Element {
+  const assistantName = useAssistantName();
   return (
     <View
       style={{
@@ -26,7 +27,7 @@ export function AiControlBar({
       className="flex-row items-center justify-between px-4"
     >
       <Text style={{ fontSize: 13, fontWeight: '500' }} className="text-secondary">
-        {BOT_BRAND.name} auto-reply
+        {assistantName} auto-reply
       </Text>
       <ToggleSwitch
         value={aiAutoReply}

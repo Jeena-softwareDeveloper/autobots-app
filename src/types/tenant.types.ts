@@ -36,6 +36,8 @@ export interface TenantSummary {
   onboardingStep?: number;
   onboardingCompleted?: boolean;
   planStatus: PlanStatus;
+  /** Name the owner gave their AI assistant; null until named. */
+  assistantName?: string | null;
   role: TenantRole;
   joinedAt?: string;
   createdAt?: string;

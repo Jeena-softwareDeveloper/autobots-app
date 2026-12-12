@@ -20,6 +20,7 @@ import { integrationsService } from '../../services/integrationsService';
 import { jeenuService } from '../../services/jeenuService';
 import { tenantService } from '../../services/tenantService';
 import { autopilotService } from '../../services/workflowService';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
 import { useResponsiveScale } from '../../theme/responsive';
@@ -38,6 +39,7 @@ const REPLY_STYLES = [
 
 export function BotConfigScreen({ navigation }: Props): React.JSX.Element {
   const queryClient = useQueryClient();
+  const assistantName = useAssistantName();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
   const showToast = useToastStore((s) => s.showToast);
   const { colors, isDark } = useAppTheme();
@@ -535,7 +537,7 @@ export function BotConfigScreen({ navigation }: Props): React.JSX.Element {
               {memories.length === 0 ? (
                 <View style={styles.emptySkillsWrap}>
                   <Text style={[styles.emptySkillsSub, { fontSize: rf(12.5) }]}>
-                    Durable preferences and rules you tell Jeenu in chat appear here and never expire after 2 days.
+                    Durable preferences and rules you tell {assistantName} in chat appear here and never expire after 2 days.
                   </Text>
                 </View>
               ) : (

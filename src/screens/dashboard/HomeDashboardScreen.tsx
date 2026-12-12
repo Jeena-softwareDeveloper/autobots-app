@@ -33,7 +33,7 @@ import { ChatEmptyState, ChatJWallpaper } from '../../components/chat/ChatEmptyS
 import { ChatHeader, type ChatHeaderTab } from '../../components/chat/ChatHeader';
 import { FormattedBotMessage } from '../../components/chat/FormattedBotMessage';
 import { DancingBot } from '../../components/chat/DancingBot';
-import { BOT_BRAND } from '../../config/brand';
+import { syncActiveAssistantName, useAssistantName } from '../../store/assistantNameStore';
 import { AppsScreen } from '../apps/AppsScreen';
 import {
   SkillActionCard,
@@ -297,6 +297,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   const { rf } = useResponsiveScale();
 
   const [headerTab, setHeaderTab] = useState<ChatHeaderTab>('ai');
+  const assistantName = useAssistantName();
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [attachSheetOpen, setAttachSheetOpen] = useState(false);
   const [pendingFlowsSheetOpen, setPendingFlowsSheetOpen] = useState(false);
@@ -354,6 +355,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   };
 
   const applyChatHistory = (res: JeenuChatHistoryResult): void => {
+    syncActiveAssistantName(res.assistantName);
     chatDayRef.current = res.dayKey ?? istDateKey();
     setActiveSessionId(res.sessionId);
     setHasMoreHistory(res.hasMore);
@@ -806,6 +808,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
       if (response.sessionId) {
         setActiveSessionId(response.sessionId);
       }
+      syncActiveAssistantName(response.assistantName);
       void queryClient.invalidateQueries({ queryKey: ['jeenu-history', activeTenantId] });
       if (response.invalidateScreens && response.invalidateScreens.length > 0) {
         invalidateDashboard(response.invalidateScreens);
@@ -899,6 +902,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
         if (chatResponse.sessionId) {
           setActiveSessionId(chatResponse.sessionId);
         }
+        syncActiveAssistantName(chatResponse.assistantName);
         void queryClient.invalidateQueries({ queryKey: ['jeenu-history', activeTenantId] });
         if (chatResponse.invalidateScreens && chatResponse.invalidateScreens.length > 0) {
           invalidateDashboard(chatResponse.invalidateScreens);
@@ -1067,7 +1071,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
             messageId: msg.id,
             kind: 'AUTOPILOT',
             title: card.title,
-            subtitle: 'Jeenu Autopilot · Waiting for your OK',
+            subtitle: `${assistantName} Autopilot · Waiting for your OK`,
             statusLabel: 'Approval Needed'
           });
         }
@@ -1096,7 +1100,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
       pendingFlows: pending,
       answeredGuidedIds: answered
     };
-  }, [approvedActionIds, carriedFlows, dismissedFlowIds, messages, pendingActions]);
+  }, [approvedActionIds, assistantName, carriedFlows, dismissedFlowIds, messages, pendingActions]);
 
   useEffect(() => {
     if (pendingFlowsSheetOpen && pendingFlows.length === 0) {
@@ -1458,7 +1462,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                                   { fontSize: rf(14), color: colors.textPrimary }
                                 ]}
                               >
-                                {BOT_BRAND.name}
+                                {assistantName}
                               </Text>
                               {businessName ? (
                                 <View
@@ -1570,7 +1574,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                               { fontSize: rf(13), color: colors.textSecondary }
                             ]}
                           >
-                            Jeenu is thinking...
+                            {assistantName} is thinking...
                           </Text>
                         </View>
                     </View>

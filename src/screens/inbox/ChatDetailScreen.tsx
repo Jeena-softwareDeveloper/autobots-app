@@ -15,7 +15,7 @@ import { SafeBottomContainer } from '../../components/layout/SafeBottomContainer
 import { ScreenWrapper } from '../../components/layout/ScreenWrapper';
 import { Avatar } from '../../components/ui/Avatar';
 import { Loader } from '../../components/ui/Loader';
-import { BOT_BRAND } from '../../config/brand';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { COLORS } from '../../config/theme';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import type { AppStackParamList } from '../../navigation/navigationTypes';
@@ -26,6 +26,7 @@ import { useToastStore } from '../../store/toastStore';
 type Props = NativeStackScreenProps<AppStackParamList, 'ChatDetail'>;
 
 export function ChatDetailScreen({ navigation, route }: Props): React.JSX.Element {
+  const assistantName = useAssistantName();
   const { conversationId, contactName } = route.params;
   const queryClient = useQueryClient();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
@@ -80,7 +81,7 @@ export function ChatDetailScreen({ navigation, route }: Props): React.JSX.Elemen
       showToast({
         type: 'info',
         message: res.aiAutoReply
-          ? `${BOT_BRAND.name} auto-reply enabled`
+          ? `${assistantName} auto-reply enabled`
           : 'Manual mode enabled'
       });
     },
@@ -130,7 +131,7 @@ export function ChatDetailScreen({ navigation, route }: Props): React.JSX.Elemen
         <AppHeader
           variant="contextual"
           title={contactName}
-          subtitle={aiAutoReply ? `${BOT_BRAND.name} replying` : 'Manual'}
+          subtitle={aiAutoReply ? `${assistantName} replying` : 'Manual'}
           leftElement={<Avatar fullName={contactName} size="sm" />}
           onBack={() => navigation.goBack()}
         />

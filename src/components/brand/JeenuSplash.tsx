@@ -17,6 +17,7 @@ import botBody from '../../assets/images/jeenu_bot_hd_body.png';
 import botEyes from '../../assets/images/jeenu_bot_hd_eyes.png';
 import botLegLeft from '../../assets/images/jeenu_bot_hd_leg_left.png';
 import botLegRight from '../../assets/images/jeenu_bot_hd_leg_right.png';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { useResponsiveScale } from '../../theme/responsive';
 import { FONT_FAMILY } from '../../theme/typography';
 
@@ -168,6 +169,8 @@ function ItemToken({ index }: { index: number }): React.JSX.Element {
 
 export function JeenuSplash({ ready, statusText, onLayout, onFinish }: JeenuSplashProps): React.JSX.Element {
   const { rf } = useResponsiveScale();
+  const assistantName = useAssistantName();
+  const wordmarkHasAi = /\bAI$/i.test(assistantName);
   const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
   const [collected, setCollected] = useState(0);
   const fade = useRef(new RNAnimated.Value(1)).current;
@@ -280,7 +283,7 @@ export function JeenuSplash({ ready, statusText, onLayout, onFinish }: JeenuSpla
 
   return (
     <RNAnimated.View style={[styles.root, { opacity: fade }]} onLayout={onLayout}>
-      <View style={styles.stage} accessible accessibilityLabel="Jeenu collects your sales, leads and chats">
+      <View style={styles.stage} accessible accessibilityLabel={`${assistantName} collects your sales, leads and chats`}>
         <Animated.View style={[styles.glowOuter, glowStyle]} />
         <Animated.View style={[styles.glowInner, glowStyle]} />
         <Animated.View style={[styles.shadow, shadowStyle]} />
@@ -329,8 +332,16 @@ export function JeenuSplash({ ready, statusText, onLayout, onFinish }: JeenuSpla
         </Text>
       </View>
 
-      <Text style={[styles.wordmark, { fontSize: rf(28) }]}>
-        Jeenu <Text style={styles.wordmarkAccent}>AI</Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.wordmark, { fontSize: rf(28) }]}>
+        {wordmarkHasAi ? (
+          <>
+            {assistantName.slice(0, -2).trimEnd()} <Text style={styles.wordmarkAccent}>{assistantName.slice(-2)}</Text>
+          </>
+        ) : (
+          <>
+            {assistantName} <Text style={styles.wordmarkAccent}>AI</Text>
+          </>
+        )}
       </Text>
       <Text style={[styles.subtitle, { fontSize: rf(13.5) }]}>Autonomous Business OS</Text>
       <Text style={[styles.status, { fontSize: rf(12) }]}>{statusText ?? ' '}</Text>

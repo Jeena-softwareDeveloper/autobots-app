@@ -94,7 +94,7 @@ function normalizeAxiosError(error: AxiosError<ApiErrorResponse>): ApiClientErro
     (isTimeout
       ? 'Server took too long to respond. Please try again.'
       : isGatewayError
-        ? 'Jeenu is busy or restarting right now. Please try again in a moment.'
+        ? 'Your AI Assistant is busy or restarting right now. Please try again in a moment.'
         : statusCode === 0
           ? 'Unable to connect to server. Please check your internet connection.'
           : error.message);

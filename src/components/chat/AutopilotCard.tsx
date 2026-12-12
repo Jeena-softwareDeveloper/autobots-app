@@ -2,6 +2,7 @@ import { BellRing, CheckCircle2, ShieldCheck, Sparkles } from 'lucide-react-nati
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { lightTap } from '../../native/haptics';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { useResponsiveScale } from '../../theme/responsive';
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
@@ -9,7 +10,7 @@ import type { AutopilotCardAction, AutopilotCardData } from '../../types/workflo
 
 const TIER_META: Record<AutopilotCardData['tier'], { label: string; color: string; Icon: typeof Sparkles }> = {
   APPROVAL: { label: 'Needs your OK', color: '#D97706', Icon: ShieldCheck },
-  INFO: { label: 'Jeenu noticed', color: '#2563EB', Icon: BellRing },
+  INFO: { label: '{assistant} noticed', color: '#2563EB', Icon: BellRing },
   AUTO: { label: 'Done automatically', color: '#16A34A', Icon: Sparkles }
 };
 
@@ -30,6 +31,7 @@ export interface AutopilotCardProps {
 export function AutopilotCard({ data, busyActionId, onAction }: AutopilotCardProps): React.JSX.Element {
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
+  const assistantName = useAssistantName();
   const tier = TIER_META[data.tier] ?? TIER_META.INFO;
   const resolved = data.status !== 'NEW' ? RESOLVED_LABEL[data.status] ?? data.status : null;
   const actions = Array.isArray(data.actions) ? data.actions : [];
@@ -46,7 +48,7 @@ export function AutopilotCard({ data, busyActionId, onAction }: AutopilotCardPro
     >
       <View style={styles.tierRow}>
         <tier.Icon size={13} strokeWidth={2.3} color={tier.color} />
-        <Text style={[styles.tierText, { fontSize: rf(11), color: tier.color }]}>{tier.label}</Text>
+        <Text style={[styles.tierText, { fontSize: rf(11), color: tier.color }]}>{tier.label.replace('{assistant}', assistantName)}</Text>
       </View>
       <Text style={[styles.title, { fontSize: rf(14.5), color: colors.textPrimary }]}>{data.title}</Text>
       {data.body ? (

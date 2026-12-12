@@ -30,6 +30,7 @@ import { HeaderRefreshButton } from '../../components/ui/HeaderRefreshButton';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import type { AppStackParamList } from '../../navigation/navigationTypes';
 import { jeenuService } from '../../services/jeenuService';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
 import { useResponsiveScale } from '../../theme/responsive';
@@ -49,6 +50,7 @@ type HubTab = 'approvals' | 'schedules' | 'history';
 
 export function AiTasksHubScreen({ navigation }: Props): React.JSX.Element {
   const insets = useSafeAreaInsets();
+  const assistantName = useAssistantName();
   const queryClient = useQueryClient();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
   const showToast = useToastStore((s) => s.showToast);
@@ -147,7 +149,7 @@ export function AiTasksHubScreen({ navigation }: Props): React.JSX.Element {
         <EmptyState
           icon={<ShieldCheck size={24} color={colors.textMuted} />}
           title="No pending approvals"
-          description="When Jeenu prepares a campaign, sheet update, or message for review, it appears here."
+          description={`When ${assistantName} prepares a campaign, sheet update, or message for review, it appears here.`}
         />
       );
     }
@@ -240,7 +242,7 @@ export function AiTasksHubScreen({ navigation }: Props): React.JSX.Element {
         <EmptyState
           icon={<Clock size={24} color={colors.textMuted} />}
           title="No active monitors or schedules"
-          description="Ask Jeenu to monitor an app event or set a recurring daily schedule."
+          description={`Ask ${assistantName} to monitor an app event or set a recurring daily schedule.`}
         />
       );
     }

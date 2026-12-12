@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { JeenuChatHistoryResult, JeenuPendingAction, JeenuPersistedMessage } from '../types/jeenu.types';
+import { useAssistantNameStore } from '../store/assistantNameStore';
 import { istDateKey } from '../utils/istDay';
 import { jeenuService } from './jeenuService';
 
@@ -56,6 +57,7 @@ export function historyToDailyCache(res: JeenuChatHistoryResult): DailyChatCache
 /** Hydrates today's chat from the server (which performs the IST day rollover) and caches it. */
 export async function prefetchDailyChat(tenantId: string): Promise<JeenuChatHistoryResult> {
   const res = await jeenuService.getHistory({ limit: 20 });
+  useAssistantNameStore.getState().syncAssistantName(tenantId, res.assistantName);
   await writeDailyChatCache(tenantId, historyToDailyCache(res));
   return res;
 }

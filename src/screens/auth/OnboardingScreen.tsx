@@ -38,6 +38,7 @@ import { getSpeechRecognitionModule } from '../../native/speechRecognizer';
 import { ApiClientError } from '../../services/apiClient';
 import { tenantService } from '../../services/tenantService';
 import { useAuthStore } from '../../store/authStore';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
 import { rf } from '../../theme/responsive';
@@ -276,6 +277,7 @@ export interface OnboardingScreenProps {
 
 export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Element {
   const insets = useSafeAreaInsets();
+  const assistantName = useAssistantName();
   const queryClient = useQueryClient();
   const { isDark, colors } = useAppTheme();
   const profile = useAuthStore((s) => s.profile);
@@ -1147,7 +1149,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
       showToast({
         type: 'success',
         message: res.setup
-          ? `Jeenu AI is ready for ${res.tenant.businessName}: ${res.setup.workflows.total} automations installed`
+          ? `${assistantName} is ready for ${res.tenant.businessName}: ${res.setup.workflows.total} automations installed`
           : `Workspace ready for ${res.tenant.businessName}`
       });
     },
@@ -1494,7 +1496,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
               <View style={styles.fieldGroup}>
                 <View style={styles.optionalLabelRow}>
                   <Text style={[styles.label, { color: titleColor }]}>What do you sell?</Text>
-                  <Text style={[styles.laterHelperText, { color: secondaryColor }]}>Jeenu fills this if skipped</Text>
+                  <Text style={[styles.laterHelperText, { color: secondaryColor }]}>{assistantName} fills this if skipped</Text>
                 </View>
                 <TextInput
                   value={intake.productsOrServices}
@@ -1688,7 +1690,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
 
               <ChipGroup
                 label="Working hours"
-                helper="Jeenu never messages customers outside these"
+                helper={`${assistantName} never messages customers outside these`}
                 options={WORKING_HOURS_OPTIONS}
                 selected={workingHoursKey(intake.workingHours) ? [workingHoursKey(intake.workingHours)!] : []}
                 onToggle={(value) =>
@@ -1751,7 +1753,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
               </View>
 
               <ChipGroup
-                label="Main goal for Jeenu"
+                label={`Main goal for ${assistantName}`}
                 options={PRIMARY_GOAL_OPTIONS}
                 selected={intake.primaryGoal ? [intake.primaryGoal] : []}
                 onToggle={(value) => updateIntake('primaryGoal', value)}
@@ -1958,7 +1960,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
                 <View style={styles.skillPreviewHeader}>
                   <Sparkles size={16} strokeWidth={2.2} color="#0052CC" />
                   <Text style={[styles.skillPreviewTitle, { color: titleColor }]}>
-                    What Jeenu AI will do for {trimmedBusinessName || 'your business'}:
+                    What {assistantName} will do for {trimmedBusinessName || 'your business'}:
                   </Text>
                 </View>
                 {[
@@ -2039,7 +2041,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
             <View style={styles.loadingBanner}>
               <ActivityIndicator size="small" color="#FFFFFF" />
               <Text style={styles.ctaButtonText}>
-                Setting up Jeenu AI for your business...
+                Setting up {assistantName} for your business...
               </Text>
             </View>
           ) : (
@@ -2062,7 +2064,7 @@ export function OnboardingScreen(_props: OnboardingScreenProps): React.JSX.Eleme
                   { color: isCurrentStepValid ? '#FFFFFF' : disabledText }
                 ]}
               >
-                {step < 3 ? 'Continue' : 'Launch Jeenu AI'}
+                {step < 3 ? 'Continue' : `Launch ${assistantName}`}
               </Text>
               <ArrowRight
                 size={17}

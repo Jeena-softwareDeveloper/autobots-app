@@ -33,6 +33,7 @@ import type {
 import walkSheet from '../../assets/images/jeenu_walk_sheet.png';
 import { AppBrandLogo } from '../apps/AppBrandLogo';
 import { Button } from '../ui/Button';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { JeenuAvatar } from '../ui/JeenuAvatar';
 
 export interface LiveBotFlowCardProps {
@@ -230,6 +231,7 @@ export function LiveBotFlowCard({
 }: LiveBotFlowCardProps): React.JSX.Element {
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
+  const assistantName = useAssistantName();
 
   const connectedFlows = flows.filter((item) => item.connected);
   const coveredFlowAppKeys = new Set(
@@ -265,7 +267,7 @@ export function LiveBotFlowCard({
             { fontSize: rf(12), color: colors.textSecondary }
           ]}
         >
-          Jeenu AI ↔ Connected Apps
+          {assistantName} ↔ Connected Apps
         </Text>
       </View>
 

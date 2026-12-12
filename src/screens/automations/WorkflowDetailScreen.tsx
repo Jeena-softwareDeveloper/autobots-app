@@ -13,6 +13,7 @@ import { ToggleSwitch } from '../../components/ui/ToggleSwitch';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import type { AppStackParamList } from '../../navigation/navigationTypes';
 import { workflowService } from '../../services/workflowService';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
 import type { WorkflowNodeDetail, WorkflowRunItem } from '../../types/workflow.types';
@@ -60,6 +61,7 @@ function FlowStep({
   onSave: (text: string) => void;
   saving: boolean;
 }): React.JSX.Element {
+  const assistantName = useAssistantName();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(node.editableText ?? '');
 
@@ -100,7 +102,7 @@ function FlowStep({
               textAlignVertical="top"
             />
             <Text className="font-sans text-[11px] text-secondary">
-              Keep placeholders like {'{{lead.name}}'} so Jeenu can fill in details.
+              Keep placeholders like {'{{lead.name}}'} so {assistantName} can fill in details.
             </Text>
             <View className="flex-row gap-2">
               <Button
@@ -128,6 +130,7 @@ function FlowStep({
 export function WorkflowDetailScreen({ navigation, route }: Props): React.JSX.Element {
   const { workflowId, name } = route.params;
   const queryClient = useQueryClient();
+  const assistantName = useAssistantName();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
   const showToast = useToastStore((s) => s.showToast);
 
@@ -187,7 +190,7 @@ export function WorkflowDetailScreen({ navigation, route }: Props): React.JSX.El
               description={
                 workflow.status === 'WAITING_FOR_APP'
                   ? `Switches on once ${workflow.missingApps.map(appLabel).join(' + ')} is connected`
-                  : 'Jeenu runs these steps by itself'
+                  : `${assistantName} runs these steps by itself`
               }
               value={workflow.status !== 'OFF'}
               disabled={updateMutation.isPending}

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { BOT_BRAND } from '../../config/brand';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { useResponsiveScale } from '../../theme/responsive';
 import { useAppTheme } from '../../theme/useAppTheme';
 import type { DashboardSummary } from '../../types/tenant.types';
@@ -23,11 +24,12 @@ export function JeenuStatusBanner({
 }: JeenuStatusBannerProps): React.JSX.Element {
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
+  const assistantName = useAssistantName();
   const firstName = ownerName?.trim().split(/\s+/)[0];
-  const greeting = firstName ? `Hello, ${firstName}` : BOT_BRAND.title;
+  const greeting = firstName ? `Hello, ${firstName}` : assistantName;
 
   const statusLine = summary
-    ? `${BOT_BRAND.name} is watching your chats • ${summary.hotLeads} hot leads waiting • ${formatPaiseToInr(summary.collectedTodayPaise)} collected today`
+    ? `${assistantName} is watching your chats • ${summary.hotLeads} hot leads waiting • ${formatPaiseToInr(summary.collectedTodayPaise)} collected today`
     : `${BOT_BRAND.subtitle} — syncing your latest leads & chats`;
 
   return (
@@ -68,7 +70,7 @@ export function JeenuStatusBanner({
                 }}
                 className="font-sans-semibold"
               >
-                {isActive ? `${BOT_BRAND.name} is Active` : `${BOT_BRAND.name} Paused`}
+                {isActive ? `${assistantName} is Active` : `${assistantName} Paused`}
               </Text>
             </View>
           </View>

@@ -12,6 +12,7 @@ import { Input } from '../../components/ui/Input';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import type { AppStackParamList } from '../../navigation/navigationTypes';
 import { leadService } from '../../services/leadService';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { useTenantStore } from '../../store/tenantStore';
 import { useToastStore } from '../../store/toastStore';
 import { discoverLeadsSchema } from '../../validations/lead.validation';
@@ -30,6 +31,7 @@ const LIMIT_OPTIONS = [10, 25, 50] as const;
 
 export function LeadDiscoveryScreen({ navigation }: Props): React.JSX.Element {
   const queryClient = useQueryClient();
+  const assistantName = useAssistantName();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
   const showToast = useToastStore((s) => s.showToast);
 
@@ -47,7 +49,7 @@ export function LeadDiscoveryScreen({ navigation }: Props): React.JSX.Element {
       void queryClient.invalidateQueries({ queryKey: ['activities-live', activeTenantId] });
       const msg =
         res.outreachQueuedCount > 0
-          ? `Saved ${res.savedCount} lead(s) · Jeenu queued WhatsApp outreach for ${res.outreachQueuedCount}`
+          ? `Saved ${res.savedCount} lead(s) · ${assistantName} queued WhatsApp outreach for ${res.outreachQueuedCount}`
           : res.savedCount > 0
             ? `Saved ${res.savedCount} new lead(s) from Google Maps`
             : res.discoveredCount > 0

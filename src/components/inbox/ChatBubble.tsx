@@ -1,8 +1,8 @@
 import { CheckCheck, FileText } from 'lucide-react-native';
 import React from 'react';
 import { Text, View } from 'react-native';
-import { BOT_BRAND } from '../../config/brand';
 import { COLORS } from '../../config/theme';
+import { useAssistantName } from '../../store/assistantNameStore';
 import type { Message } from '../../types/inbox.types';
 import { formatTimeAgoOrClock } from '../../utils/date';
 
@@ -11,6 +11,7 @@ export interface ChatBubbleProps {
 }
 
 export function ChatBubble({ message }: ChatBubbleProps): React.JSX.Element {
+  const assistantName = useAssistantName();
   const isLead = message.senderType === 'LEAD';
   const isAi = message.senderType === 'AI_BOT';
   const timeText = formatTimeAgoOrClock(message.createdAt);
@@ -38,7 +39,7 @@ export function ChatBubble({ message }: ChatBubbleProps): React.JSX.Element {
           style={{ fontSize: 11, fontWeight: '600' }}
           className="text-primary"
         >
-          {isAi ? BOT_BRAND.name : (message.senderProfile?.fullName ?? 'Staff')}
+          {isAi ? assistantName : (message.senderProfile?.fullName ?? 'Staff')}
         </Text>
         {message.messageType === 'DOCUMENT' ? (
           <FileText size={11} strokeWidth={1.75} color={COLORS.primary} />

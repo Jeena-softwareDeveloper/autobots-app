@@ -5,6 +5,7 @@ import { StatusBar } from 'react-native';
 import { JeenuSplash } from '../../components/brand/JeenuSplash';
 import { prefetchDailyChat } from '../../services/dailyChatCache';
 import { workflowService } from '../../services/workflowService';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { useAuthStore } from '../../store/authStore';
 import { useTenantStore } from '../../store/tenantStore';
 
@@ -12,7 +13,7 @@ void ExpoSplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 /** Upper bound on the warm-up so a slow network never traps the user on the splash. */
 const WARMUP_BUDGET_MS = 4000;
-/** Long enough for Jeenu to collect all three items and burst them out as result chips. */
+/** Long enough for the bot to collect all three items and burst them out as result chips. */
 const MIN_SPLASH_MS = 3700;
 
 export interface SplashScreenProps {
@@ -23,7 +24,8 @@ export function SplashScreen({ onReady }: SplashScreenProps): React.JSX.Element 
   const queryClient = useQueryClient();
   const hydrateSession = useAuthStore((state) => state.hydrateSession);
   const [ready, setReady] = useState(false);
-  const [statusText, setStatusText] = useState('Waking up Jeenu...');
+  const assistantName = useAssistantName();
+  const [statusText, setStatusText] = useState(`Waking up ${assistantName}...`);
 
   useEffect(() => {
     let active = true;

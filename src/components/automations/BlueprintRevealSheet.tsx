@@ -1,6 +1,7 @@
 import { BellRing, Bot, CheckCircle2, Clock3, Plug, Sparkles, Target, Zap } from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { useResponsiveScale } from '../../theme/responsive';
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
@@ -29,6 +30,7 @@ export function BlueprintRevealSheet({
 }: BlueprintRevealSheetProps): React.JSX.Element {
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
+  const assistantName = useAssistantName();
   const agent = blueprint.aiAgent;
   const pending = blueprint.setupChecklist.filter((item) => !item.done);
   const chipBg = isDark ? colors.elevated : '#F1F5F9';
@@ -37,7 +39,7 @@ export function BlueprintRevealSheet({
   return (
     <ModalSheet
       visible={visible}
-      title={agent ? 'Jeenu AI Ready' : `${businessName ? `${businessName}'s` : 'Your'} business autopilot`}
+      title={agent ? `${assistantName} is ready` : `${businessName ? `${businessName}'s` : 'Your'} business autopilot`}
       onClose={onClose}
       footer={
         <View style={styles.footer}>
@@ -49,7 +51,7 @@ export function BlueprintRevealSheet({
         <View style={styles.rowCenter}>
           <Sparkles size={16} color="#7C3AED" strokeWidth={2.2} />
           <Text style={[styles.kicker, { fontSize: rf(12), color: '#7C3AED' }]}>
-            Jeenu set this up for {businessName ? `${businessName}, a` : 'a'} {blueprint.industryLabel} business
+            {assistantName} set this up for {businessName ? `${businessName}, a` : 'a'} {blueprint.industryLabel} business
           </Text>
         </View>
         <Text style={[styles.summary, { fontSize: rf(14), color: colors.textPrimary }]}>{blueprint.summary}</Text>
@@ -181,7 +183,7 @@ export function BlueprintRevealSheet({
       ) : (
         <View style={[styles.section, styles.rowCenter]}>
           <CheckCircle2 size={15} color="#16A34A" />
-          <Text style={[styles.body, { fontSize: rf(12.5), color: colors.textSecondary }]}>All apps connected. Jeenu is fully live.</Text>
+          <Text style={[styles.body, { fontSize: rf(12.5), color: colors.textSecondary }]}>All apps connected. {assistantName} is fully live.</Text>
         </View>
       )}
     </ModalSheet>
