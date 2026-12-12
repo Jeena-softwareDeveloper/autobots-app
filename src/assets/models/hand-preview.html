@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  html, body { margin: 0; background: #e8eef6; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+<script type="importmap">
+  { "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0xe8eef6, 1);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 20);
+camera.position.set(0, 0.62, 3.1);
+camera.lookAt(0, 0.5, 0);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.2));
+const key = new THREE.DirectionalLight(0xffffff, 1.6);
+key.position.set(1.5, 2.5, 2.5);
+scene.add(key);
+
+function mirrorGeometry(src) {
+  const geo = src.clone();
+  geo.scale(-1, 1, 1);
+  const index = geo.index;
+  if (index) {
+    const a = index.array;
+    for (let i = 0; i < a.length; i += 3) {
+      const tmp = a[i + 1];
+      a[i + 1] = a[i + 2];
+      a[i + 2] = tmp;
+    }
+    index.needsUpdate = true;
+  }
+  return geo;
+}
+
+new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load('./winged_bot.glb', (gltf) => {
+  const parts = [];
+  gltf.scene.traverse((o) => { if (o.isMesh) parts.push(o); });
+  const axleL = parts.find((o) => o.name === 'ShoulderAxle_L');
+  const axleR = parts.find((o) => o.name === 'ShoulderAxle_R');
+  const mirrorX = (axleL.position.x + axleR.position.x) / 2;
+  const sources = ['Forearm_L', 'WristCuffG_L', 'WristCuffY_L', 'Palm_L', 'Thumb_L'];
+  for (let i = 0; i < 4; i++) sources.push('Finger_L' + i, 'Knuckle_L' + i);
+  for (const lName of sources) {
+    const L = parts.find((o) => o.name === lName);
+    const R = parts.find((o) => o.name === lName.replace('_L', '_R'));
+    R.geometry = mirrorGeometry(L.geometry);
+    R.position.set(mirrorX * 2 - L.position.x, L.position.y, L.position.z);
+    R.scale.copy(L.scale);
+    R.rotation.set(0, 0, 0);
+  }
+  scene.add(gltf.scene);
+  renderer.render(scene, camera);
+  document.body.dataset.ready = '1';
+});
+</script>
+</body>
+</html>

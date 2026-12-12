@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Path } from 'react-native-svg';
+import { useAssistantName } from '../../store/assistantNameStore';
 import { useResponsiveScale } from '../../theme/responsive';
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
@@ -15,6 +16,8 @@ export interface ChatEmptyStateProps {
   onPressQuickPrompt?: (prompt: string) => void;
   /** Greeting only, sized to sit above the morning's first cards (e.g. the 9 AM briefing). */
   compact?: boolean;
+  /** Empty home landing copy + mascot layout (colors follow app theme). */
+  landing?: boolean;
 }
 
 const TILE_POSITIONS: ReadonlyArray<{
@@ -58,10 +61,10 @@ const TILE_POSITIONS: ReadonlyArray<{
   { x: 342, y: 618, rotate: -14, scale: 0.78 }
 ];
 
-export function ChatJWallpaper(): React.JSX.Element {
+export function ChatJWallpaper(_props?: { landing?: boolean }): React.JSX.Element {
   const { isDark } = useAppTheme();
-  const ink = isDark ? 'rgba(255, 255, 255, 0.055)' : 'rgba(15, 23, 42, 0.055)';
-  const accentInk = isDark ? 'rgba(96, 165, 250, 0.08)' : 'rgba(37, 99, 235, 0.07)';
+  const ink = isDark ? 'rgba(255, 255, 255, 0.045)' : 'rgba(15, 23, 42, 0.055)';
+  const accentInk = isDark ? 'rgba(56, 189, 248, 0.09)' : 'rgba(37, 99, 235, 0.07)';
 
   return (
     <View pointerEvents="none" style={styles.wallpaperWrap}>
@@ -99,19 +102,63 @@ export function ChatJWallpaper(): React.JSX.Element {
   );
 }
 
-export function ChatEmptyState({ ownerName, compact = false }: ChatEmptyStateProps): React.JSX.Element {
-  const { colors } = useAppTheme();
+export function ChatEmptyState({
+  ownerName,
+  compact = false,
+  landing = false
+}: ChatEmptyStateProps): React.JSX.Element {
+  const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
+  const assistantName = useAssistantName();
+
+  const greeting = landing
+    ? `Vanakkam! Naan unga AI Assistant. 👋`
+    : ownerName
+      ? `Vanakkam ${ownerName}!`
+      : 'Vanakkam!';
+  const subtitle = landing
+    ? 'Innaikku enna start pannalam? Business briefing ready-aa irukku!'
+    : 'Inniki enna pannalaam? Kelunga, naan paathukaren.';
 
   return (
     <View style={compact ? styles.compactContainer : styles.container}>
-      {compact ? null : <DancingBot height={220} width={260} />}
-      <Text style={[styles.greeting, { fontSize: rf(20), color: colors.textPrimary }]}>
-        {ownerName ? `Vanakkam ${ownerName}!` : 'Vanakkam!'}
+      {compact ? null : (
+        <View style={landing ? styles.botStage : undefined}>
+          {landing ? (
+            <View
+              style={[
+                styles.botGlow,
+                {
+                  backgroundColor: isDark
+                    ? 'rgba(34, 211, 238, 0.18)'
+                    : 'rgba(37, 99, 235, 0.12)'
+                }
+              ]}
+            />
+          ) : null}
+          <DancingBot height={landing ? 200 : 220} width={landing ? 240 : 260} />
+        </View>
+      )}
+      <Text
+        style={[styles.greeting, { fontSize: rf(landing ? 18 : 20), color: colors.textPrimary }]}
+      >
+        {greeting}
       </Text>
-      <Text style={[styles.subtitle, { fontSize: rf(14), color: colors.textSecondary }]}>
-        Inniki enna pannalaam? Kelunga, naan paathukaren.
+      <Text
+        style={[styles.subtitle, { fontSize: rf(13.5), color: colors.textSecondary }]}
+      >
+        {subtitle}
       </Text>
+      {landing && !compact ? (
+        <Text
+          style={[
+            styles.assistantHint,
+            { fontSize: rf(11.5), color: colors.accentGreen }
+          ]}
+        >
+          {assistantName} is online · Tamil & English
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -128,22 +175,43 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingBottom: 28
+    paddingHorizontal: 16,
+    paddingBottom: 20,
+    paddingTop: 8
   },
   compactContainer: {
     alignItems: 'center',
     paddingTop: 12,
     paddingBottom: 16
   },
+  botStage: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4
+  },
+  botGlow: {
+    position: 'absolute',
+    bottom: 18,
+    width: 150,
+    height: 28,
+    borderRadius: 999
+  },
   greeting: {
     marginTop: 4,
     fontFamily: FONT_FAMILY.bold,
-    textAlign: 'center'
+    textAlign: 'center',
+    paddingHorizontal: 20
   },
   subtitle: {
     marginTop: 6,
-    paddingHorizontal: 32,
+    paddingHorizontal: 28,
     fontFamily: FONT_FAMILY.medium,
+    textAlign: 'center',
+    lineHeight: 20
+  },
+  assistantHint: {
+    marginTop: 8,
+    fontFamily: FONT_FAMILY.semibold,
     textAlign: 'center'
   }
 });

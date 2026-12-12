@@ -19,10 +19,15 @@ import botLegLeft from '../../assets/images/jeenu_bot_hd_leg_left.png';
 import botLegRight from '../../assets/images/jeenu_bot_hd_leg_right.png';
 import { useAssistantName } from '../../store/assistantNameStore';
 import { useResponsiveScale } from '../../theme/responsive';
+import { LIGHT_COLORS } from '../../theme/themePalette';
 import { FONT_FAMILY } from '../../theme/typography';
+import { useAppTheme } from '../../theme/useAppTheme';
 
-/** Must match `expo.splash.backgroundColor` in app.json so the native splash hands over without a flash. */
-export const JEENU_SPLASH_BG = '#090D16';
+/** Match `expo.splash` / `expo.splash.dark` in app.json so the native splash hands over without a flash. */
+export const JEENU_SPLASH_BG_LIGHT = LIGHT_COLORS.canvas;
+export const JEENU_SPLASH_BG_DARK = '#090D16';
+/** @deprecated Prefer JEENU_SPLASH_BG_DARK / light — kept for older imports. */
+export const JEENU_SPLASH_BG = JEENU_SPLASH_BG_DARK;
 
 const FADE_OUT_MS = 380;
 /**
@@ -169,11 +174,20 @@ function ItemToken({ index }: { index: number }): React.JSX.Element {
 
 export function JeenuSplash({ ready, statusText, onLayout, onFinish }: JeenuSplashProps): React.JSX.Element {
   const { rf } = useResponsiveScale();
+  const { isDark, colors } = useAppTheme();
+  const splashBg = isDark ? JEENU_SPLASH_BG_DARK : JEENU_SPLASH_BG_LIGHT;
   const assistantName = useAssistantName();
   const wordmarkHasAi = /\bAI$/i.test(assistantName);
   const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
   const [collected, setCollected] = useState(0);
   const fade = useRef(new RNAnimated.Value(1)).current;
+  const idleSlotColor = isDark ? '#334155' : '#94A3B8';
+  const chipBorder = isDark ? 'rgba(96, 165, 250, 0.35)' : 'rgba(37, 99, 235, 0.22)';
+  const chipBg = isDark ? 'rgba(15, 23, 42, 0.94)' : 'rgba(255, 255, 255, 0.96)';
+  const chipTextColor = isDark ? '#E2E8F0' : colors.textPrimary;
+  const slotBorder = isDark ? '#1E293B' : colors.border;
+  const slotFilledBorder = isDark ? 'rgba(96, 165, 250, 0.5)' : 'rgba(37, 99, 235, 0.35)';
+  const slotFilledBg = isDark ? 'rgba(30, 41, 59, 0.9)' : 'rgba(239, 246, 255, 0.95)';
 
   const clock = useSharedValue(0);
   const idle = useSharedValue(0);
@@ -282,11 +296,17 @@ export function JeenuSplash({ ready, statusText, onLayout, onFinish }: JeenuSpla
   const chipStyles = [useChipStyle(chips[0]!, idle, 0), useChipStyle(chips[1]!, idle, 1), useChipStyle(chips[2]!, idle, 2)];
 
   return (
-    <RNAnimated.View style={[styles.root, { opacity: fade }]} onLayout={onLayout}>
+    <RNAnimated.View style={[styles.root, { backgroundColor: splashBg, opacity: fade }]} onLayout={onLayout}>
       <View style={styles.stage} accessible accessibilityLabel={`${assistantName} collects your sales, leads and chats`}>
-        <Animated.View style={[styles.glowOuter, glowStyle]} />
-        <Animated.View style={[styles.glowInner, glowStyle]} />
-        <Animated.View style={[styles.shadow, shadowStyle]} />
+        <Animated.View
+          style={[styles.glowOuter, glowStyle, { backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : 'rgba(16, 185, 129, 0.1)' }]}
+        />
+        <Animated.View
+          style={[styles.glowInner, glowStyle, { backgroundColor: isDark ? 'rgba(59, 130, 246, 0.16)' : 'rgba(37, 99, 235, 0.1)' }]}
+        />
+        <Animated.View
+          style={[styles.shadow, shadowStyle, { backgroundColor: isDark ? '#000000' : 'rgba(15, 23, 42, 0.18)' }]}
+        />
 
         {ITEMS.map((item, i) => (
           <Animated.View key={item.key} style={[styles.item, { left: item.left, top: item.top }, itemStyles[i]]}>
@@ -301,38 +321,49 @@ export function JeenuSplash({ ready, statusText, onLayout, onFinish }: JeenuSpla
           <Animated.Image source={botEyes} style={[styles.layer, styles.eyes, blinkStyle]} />
         </Animated.View>
 
-        <Animated.View style={[styles.chip, CHIPS[0], chipStyles[0]]}>
-          <TrendingUp size={12} strokeWidth={2.4} color="#4ADE80" />
-          <Text numberOfLines={1} style={[styles.chipText, { fontSize: rf(11) }]}>Sales +24%</Text>
+        <Animated.View style={[styles.chip, CHIPS[0], chipStyles[0], { borderColor: chipBorder, backgroundColor: chipBg }]}>
+          <TrendingUp size={12} strokeWidth={2.4} color="#16A34A" />
+          <Text numberOfLines={1} style={[styles.chipText, { fontSize: rf(11), color: chipTextColor }]}>Sales +24%</Text>
         </Animated.View>
-        <Animated.View style={[styles.chip, CHIPS[1], chipStyles[1]]}>
-          <Users size={12} strokeWidth={2.4} color="#60A5FA" />
-          <Text numberOfLines={1} style={[styles.chipText, { fontSize: rf(11) }]}>3 new leads</Text>
+        <Animated.View style={[styles.chip, CHIPS[1], chipStyles[1], { borderColor: chipBorder, backgroundColor: chipBg }]}>
+          <Users size={12} strokeWidth={2.4} color="#2563EB" />
+          <Text numberOfLines={1} style={[styles.chipText, { fontSize: rf(11), color: chipTextColor }]}>3 new leads</Text>
         </Animated.View>
-        <Animated.View style={[styles.chip, CHIPS[2], chipStyles[2]]}>
-          <CheckCircle2 size={12} strokeWidth={2.4} color="#22D3EE" />
-          <Text numberOfLines={1} style={[styles.chipText, { fontSize: rf(11) }]}>Follow-ups done</Text>
+        <Animated.View style={[styles.chip, CHIPS[2], chipStyles[2], { borderColor: chipBorder, backgroundColor: chipBg }]}>
+          <CheckCircle2 size={12} strokeWidth={2.4} color="#0891B2" />
+          <Text numberOfLines={1} style={[styles.chipText, { fontSize: rf(11), color: chipTextColor }]}>Follow-ups done</Text>
         </Animated.View>
       </View>
 
       <View style={styles.tray}>
         {ITEMS.map((item, i) => (
-          <View key={item.key} style={[styles.slot, i < collected ? styles.slotFilled : null]}>
+          <View
+            key={item.key}
+            style={[
+              styles.slot,
+              { borderColor: slotBorder },
+              i < collected ? { borderColor: slotFilledBorder, backgroundColor: slotFilledBg } : null
+            ]}
+          >
             {i === 0 ? (
-              <IndianRupee size={12} strokeWidth={2.6} color={i < collected ? '#4ADE80' : '#334155'} />
+              <IndianRupee size={12} strokeWidth={2.6} color={i < collected ? '#16A34A' : idleSlotColor} />
             ) : i === 1 ? (
-              <Users size={12} strokeWidth={2.4} color={i < collected ? '#60A5FA' : '#334155'} />
+              <Users size={12} strokeWidth={2.4} color={i < collected ? '#2563EB' : idleSlotColor} />
             ) : (
-              <MessageCircle size={12} strokeWidth={2.4} color={i < collected ? '#22D3EE' : '#334155'} />
+              <MessageCircle size={12} strokeWidth={2.4} color={i < collected ? '#0891B2' : idleSlotColor} />
             )}
           </View>
         ))}
-        <Text style={[styles.trayText, { fontSize: rf(11.5) }]}>
+        <Text style={[styles.trayText, { fontSize: rf(11.5), color: colors.textSecondary }]}>
           {collected < ITEMS.length ? `Collecting ${collected}/${ITEMS.length}` : 'All collected'}
         </Text>
       </View>
 
-      <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.wordmark, { fontSize: rf(28) }]}>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        style={[styles.wordmark, { fontSize: rf(28), color: colors.textPrimary }]}
+      >
         {wordmarkHasAi ? (
           <>
             {assistantName.slice(0, -2).trimEnd()} <Text style={styles.wordmarkAccent}>{assistantName.slice(-2)}</Text>
@@ -343,8 +374,8 @@ export function JeenuSplash({ ready, statusText, onLayout, onFinish }: JeenuSpla
           </>
         )}
       </Text>
-      <Text style={[styles.subtitle, { fontSize: rf(13.5) }]}>Autonomous Business OS</Text>
-      <Text style={[styles.status, { fontSize: rf(12) }]}>{statusText ?? ' '}</Text>
+      <Text style={[styles.subtitle, { fontSize: rf(13.5), color: colors.textSecondary }]}>Autonomous Business OS</Text>
+      <Text style={[styles.status, { fontSize: rf(12), color: colors.textMuted }]}>{statusText ?? ' '}</Text>
     </RNAnimated.View>
   );
 }
@@ -352,7 +383,6 @@ export function JeenuSplash({ ready, statusText, onLayout, onFinish }: JeenuSpla
 const styles = StyleSheet.create({
   root: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: JEENU_SPLASH_BG,
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -366,8 +396,7 @@ const styles = StyleSheet.create({
     top: BOT_TOP + BOT_SIZE / 2 - 100,
     width: 200,
     height: 200,
-    borderRadius: 100,
-    backgroundColor: 'rgba(16, 185, 129, 0.14)'
+    borderRadius: 100
   },
   glowInner: {
     position: 'absolute',
@@ -375,8 +404,7 @@ const styles = StyleSheet.create({
     top: BOT_TOP + BOT_SIZE / 2 - 70,
     width: 140,
     height: 140,
-    borderRadius: 70,
-    backgroundColor: 'rgba(59, 130, 246, 0.16)'
+    borderRadius: 70
   },
   shadow: {
     position: 'absolute',
@@ -384,8 +412,7 @@ const styles = StyleSheet.create({
     top: BOT_TOP + BOT_SIZE * 0.88,
     width: 104,
     height: 13,
-    borderRadius: 7,
-    backgroundColor: '#000000'
+    borderRadius: 7
   },
   bot: {
     position: 'absolute',
@@ -450,12 +477,9 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingVertical: 5,
     borderRadius: 999,
-    borderWidth: 1,
-    borderColor: 'rgba(96, 165, 250, 0.35)',
-    backgroundColor: 'rgba(15, 23, 42, 0.94)'
+    borderWidth: 1
   },
   chipText: {
-    color: '#E2E8F0',
     fontFamily: FONT_FAMILY.semibold
   },
   tray: {
@@ -469,22 +493,15 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     borderWidth: 1,
-    borderColor: '#1E293B',
     alignItems: 'center',
     justifyContent: 'center'
   },
-  slotFilled: {
-    borderColor: 'rgba(96, 165, 250, 0.5)',
-    backgroundColor: 'rgba(30, 41, 59, 0.9)'
-  },
   trayText: {
     marginLeft: 4,
-    color: '#94A3B8',
     fontFamily: FONT_FAMILY.medium
   },
   wordmark: {
     marginTop: 12,
-    color: '#F8FAFC',
     fontFamily: FONT_FAMILY.bold,
     letterSpacing: -0.5
   },
@@ -493,14 +510,12 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     marginTop: 4,
-    color: '#94A3B8',
     fontFamily: FONT_FAMILY.medium,
     letterSpacing: 0.4
   },
   status: {
     position: 'absolute',
     bottom: 48,
-    color: '#64748B',
     fontFamily: FONT_FAMILY.medium
   }
 });

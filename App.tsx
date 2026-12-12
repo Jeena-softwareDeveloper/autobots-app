@@ -17,7 +17,9 @@ import {
   initialWindowMetrics,
   SafeAreaProvider
 } from 'react-native-safe-area-context';
-import { ToastBanner } from './src/components/ui/ToastBanner';
+import { ActionSheetHost } from './src/components/ui/ActionSheet';
+import { AppDialogHost } from './src/components/ui/AppDialog';
+import { AppToast } from './src/components/ui/AppToast';
 import { appLinking } from './src/navigation/linking';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { syncResponsiveRem } from './src/theme/responsive';
@@ -100,7 +102,9 @@ export default function App(): React.JSX.Element | null {
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <QueryClientProvider client={queryClient}>
           <ThemedRoot />
-          <ToastBanner />
+          <AppToast />
+          <AppDialogHost />
+          <ActionSheetHost />
         </QueryClientProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

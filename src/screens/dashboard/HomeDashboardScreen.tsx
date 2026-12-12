@@ -11,7 +11,6 @@ import {
 } from 'lucide-react-native';
 import React, { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   AppState,
   KeyboardAvoidingView,
   Linking,
@@ -33,6 +32,7 @@ import { ChatEmptyState, ChatJWallpaper } from '../../components/chat/ChatEmptyS
 import { ChatHeader, type ChatHeaderTab } from '../../components/chat/ChatHeader';
 import { FormattedBotMessage } from '../../components/chat/FormattedBotMessage';
 import { DancingBot } from '../../components/chat/DancingBot';
+import { NotificationsSheet } from '../../components/dashboard/NotificationsSheet';
 import { syncActiveAssistantName, useAssistantName } from '../../store/assistantNameStore';
 import { AppsScreen } from '../apps/AppsScreen';
 import {
@@ -63,8 +63,10 @@ import { useResponsiveScale } from '../../theme/responsive';
 import { DESIGN_TOKENS } from '../../theme/tokens';
 import { FONT_FAMILY } from '../../theme/typography';
 import { useAppTheme } from '../../theme/useAppTheme';
+import type { ActivityMovementTarget } from '../../types/activities.types';
 import type {
   InvalidateScreenTarget,
+  JeenuChatAttachment,
   JeenuChatHistoryResult,
   JeenuPendingAction,
   JeenuPersistedMessage,
@@ -301,6 +303,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [attachSheetOpen, setAttachSheetOpen] = useState(false);
   const [pendingFlowsSheetOpen, setPendingFlowsSheetOpen] = useState(false);
+  const [notificationsSheetOpen, setNotificationsSheetOpen] = useState(false);
   const [automationsSheetOpen, setAutomationsSheetOpen] = useState(false);
   const [revealOpen, setRevealOpen] = useState(false);
   const [revealDismissed, setRevealDismissed] = useState(false);
@@ -532,6 +535,14 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     staleTime: 10000
   });
 
+  const tasksHubQuery = useQuery({
+    queryKey: ['jeenu-tasks-hub', activeTenantId],
+    queryFn: () => jeenuService.getTasksHub(),
+    enabled: Boolean(activeTenantId),
+    refetchInterval: 20000,
+    staleTime: 8000
+  });
+
   const subscriptionQuery = useQuery({
     queryKey: ['subscription', activeTenantId],
     queryFn: () => subscriptionService.getCurrentSubscription(),
@@ -697,8 +708,35 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     }
   };
 
-  const activeLeadsCount = liveActivitiesQuery.data?.pipeline.activeLeadsCount ?? 0;
+  const notificationMovements = liveActivitiesQuery.data?.movements ?? [];
+  const waitingChatsCount = liveActivitiesQuery.data?.pipeline.waitingChatsCount ?? 0;
   const pendingDuesCount = liveActivitiesQuery.data?.pipeline.dueInvoicesCount ?? 0;
+  const pendingApprovals = tasksHubQuery.data?.pendingApprovals ?? [];
+  const hasNotificationDot =
+    notificationMovements.length > 0 ||
+    waitingChatsCount > 0 ||
+    pendingDuesCount > 0 ||
+    pendingApprovals.length > 0;
+
+  const handleNotificationMovement = (target: ActivityMovementTarget): void => {
+    setNotificationsSheetOpen(false);
+    switch (target.kind) {
+      case 'lead':
+        navigation.navigate('LeadDetail', { leadId: target.leadId });
+        break;
+      case 'chat':
+        navigation.navigate('ChatDetail', {
+          conversationId: target.conversationId,
+          contactName: target.contactName,
+          contactPhone: target.contactPhone,
+          leadStatus: target.leadStatus
+        });
+        break;
+      case 'invoice':
+        navigation.navigate('InvoiceDetail', { invoiceId: target.invoiceId });
+        break;
+    }
+  };
 
   const invalidateDashboard = (targets?: InvalidateScreenTarget[]): void => {
     const targetSet = new Set<InvalidateScreenTarget>(
@@ -781,30 +819,63 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     });
   };
 
-  const sendChatMessage = async (text: string): Promise<void> => {
+  const sendChatMessage = async (
+    text: string,
+    attachments?: JeenuChatAttachment[]
+  ): Promise<void> => {
     const trimmed = text.trim();
-    if (!trimmed || busy) {
+    const safeAttachments = (attachments ?? []).filter(
+      (item) => Boolean(item.data?.trim() || item.url?.trim()) && Boolean(item.mimeType)
+    );
+    const hasAttachments = safeAttachments.length > 0;
+    if ((!trimmed && !hasAttachments) || busy) {
       return;
     }
+
+    const attachmentLabel = hasAttachments
+      ? `[Attached: ${safeAttachments
+          .map((item, index) => item.name?.trim() || `file-${index + 1}`)
+          .join(', ')}]`
+      : '';
+    const displayText = [attachmentLabel, trimmed].filter(Boolean).join('\n');
+    // Never send the UI label as the only model message — keep a real prompt when empty.
+    const requestMessage =
+      trimmed ||
+      (hasAttachments
+        ? 'Please review the attached file(s) and help me with the details.'
+        : '');
 
     const recentHistory = messages.slice(-8).map((entry) => ({
       role: entry.role,
       text: entry.text
     }));
 
+    const chatPayload = {
+      message: requestMessage,
+      sessionId: activeSessionId ?? undefined,
+      history: recentHistory,
+      ...(hasAttachments ? { attachments: safeAttachments } : {})
+    };
+
     appendMessages({
       id: `u-${Date.now()}-${Math.random()}`,
       role: 'user',
-      text: trimmed
+      text: displayText
     });
     setBusy(true);
 
-    try {
-      const response = await jeenuService.chat({
-        message: trimmed,
-        sessionId: activeSessionId ?? undefined,
-        history: recentHistory
-      });
+    const assistantId = `a-${Date.now()}-${Math.random()}`;
+    let streamed = false;
+    let streamStatus = '';
+
+    const applyChatResponse = (response: {
+      sessionId?: string;
+      assistantName?: string | null;
+      invalidateScreens?: InvalidateScreenTarget[];
+      intent?: string;
+      replyText: string;
+      uiWidget?: JeenuUiWidget | null;
+    }): void => {
       if (response.sessionId) {
         setActiveSessionId(response.sessionId);
       }
@@ -820,22 +891,124 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
       ) {
         invalidateDashboard(['LIVE_ACTIVITIES', 'LEADS', 'TASKS_HUB']);
       }
-      upsertAssistantReply(response.replyText, response.uiWidget ?? null);
+      if (streamed) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantId
+              ? {
+                  ...m,
+                  text: response.replyText,
+                  uiWidget: response.uiWidget ?? null,
+                  isLiveSessionMessage: true
+                }
+              : m
+          )
+        );
+        scrollToEnd();
+      } else {
+        upsertAssistantReply(response.replyText, response.uiWidget ?? null);
+      }
+    };
+
+    try {
+      try {
+        const response = await jeenuService.chatStream(chatPayload, {
+          onMeta: (meta) => {
+            if (meta.sessionId) {
+              setActiveSessionId(meta.sessionId);
+            }
+            syncActiveAssistantName(meta.assistantName);
+          },
+          onStatus: (status) => {
+            if (!streamed) {
+              streamed = true;
+              streamStatus = status;
+              appendMessages({
+                id: assistantId,
+                role: 'assistant',
+                text: status,
+                uiWidget: null,
+                isLiveSessionMessage: true
+              });
+              return;
+            }
+            const previousStatus = streamStatus;
+            streamStatus = status;
+            // Only swap placeholder status text — never clobber streamed tokens.
+            if (previousStatus) {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantId && m.text === previousStatus
+                    ? { ...m, text: status }
+                    : m
+                )
+              );
+            }
+          },
+          onTextDelta: (delta) => {
+            if (!delta) {
+              return;
+            }
+            if (!streamed) {
+              streamed = true;
+              streamStatus = '';
+              appendMessages({
+                id: assistantId,
+                role: 'assistant',
+                text: delta,
+                uiWidget: null,
+                isLiveSessionMessage: true
+              });
+              return;
+            }
+            setMessages((prev) =>
+              prev.map((m) => {
+                if (m.id !== assistantId) {
+                  return m;
+                }
+                const base =
+                  streamStatus && m.text === streamStatus ? '' : m.text;
+                streamStatus = '';
+                return { ...m, text: `${base}${delta}` };
+              })
+            );
+            scrollToEnd();
+          }
+        });
+        applyChatResponse(response);
+      } catch {
+        // Fall back to classic non-stream chat if SSE fails (proxy, RN body, etc.).
+        if (streamed) {
+          setMessages((prev) => prev.filter((m) => m.id !== assistantId));
+          streamed = false;
+        }
+        const response = await jeenuService.chat(chatPayload);
+        applyChatResponse(response);
+      }
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Something went wrong';
-      appendMessages({
-        id: `a-${Date.now()}-${Math.random()}`,
-        role: 'assistant',
-        text: msg,
-        uiWidget: null
-      });
+      if (streamed) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === assistantId ? { ...m, text: msg, uiWidget: null } : m))
+        );
+      } else {
+        appendMessages({
+          id: `a-${Date.now()}-${Math.random()}`,
+          role: 'assistant',
+          text: msg,
+          uiWidget: null
+        });
+      }
     } finally {
       setBusy(false);
     }
   };
 
-  const handleSendText = (text: string): void => {
-    void sendChatMessage(text);
+  const handleSendText = (
+    text: string,
+    attachments?: JeenuChatAttachment[]
+  ): void => {
+    void sendChatMessage(text, attachments);
   };
 
   const handleVoiceAudioReady = async (audio: RecordedAudioResult): Promise<void> => {
@@ -1168,49 +1341,57 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
     );
   };
 
+  const isEmptyLanding = headerTab === 'ai' && messages.length === 0;
+  const todaysLeadsBadge = Math.max(waitingChatsCount, 0) || undefined;
+
   const coreLoopQuickActions = useMemo<ComposerQuickAction[]>(
     () => [
       {
         key: 'launch_meta_ad',
         label: 'Launch Meta Ad',
         variant: 'primary',
-        iconKind: 'ads',
+        iconKind: 'rocket',
+        accentColor: '#818CF8',
         onPress: () =>
           void sendChatMessage('Help me launch a Meta Ad campaign to get leads')
       },
       {
         key: 'todays_hot_leads',
-        label: "Today's Hot Leads",
-        iconKind: 'dot',
-        dotColor: '#F97316',
+        label: "Today's Leads",
+        iconKind: 'flame',
+        accentColor: '#F97316',
+        badgeCount: todaysLeadsBadge,
         onPress: () =>
           void sendChatMessage("Show today's hot and qualified leads")
       },
       {
-        key: 'pending_follow_ups',
-        label: 'Pending Follow-Ups',
-        iconKind: 'dot',
-        dotColor: '#EAB308',
-        onPress: () => void sendChatMessage('Show leads with pending follow-ups')
+        key: 'test_ai_call',
+        label: 'Test AI Call',
+        iconKind: 'phone',
+        accentColor: '#22C55E',
+        onPress: () =>
+          void sendChatMessage('Help me place a test AI voice call to a lead')
       },
       {
-        key: 'sales_closed_today',
-        label: 'Sales Closed Today',
-        iconKind: 'spark',
+        key: 'business_report',
+        label: 'Business Report',
+        iconKind: 'chart',
+        accentColor: '#22D3EE',
         onPress: () =>
-          void sendChatMessage("Show today's closed sales and revenue summary")
+          void sendChatMessage("Show today's business briefing and sales report")
       },
       ...(blueprint?.quickActions ?? [])
         .filter((qa) => qa.label && qa.prompt)
-        .slice(0, 4)
+        .slice(0, 2)
         .map<ComposerQuickAction>((qa, index) => ({
           key: `blueprint_${qa.key ?? index}`,
           label: qa.label,
           iconKind: 'spark',
+          accentColor: '#60A5FA',
           onPress: () => void sendChatMessage(qa.prompt ?? qa.label)
         }))
     ],
-    [activeSessionId, blueprint?.quickActions, busy]
+    [activeSessionId, blueprint?.quickActions, busy, todaysLeadsBadge]
   );
 
   return (
@@ -1222,6 +1403,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
         activeTab={headerTab}
         onSelectTab={setHeaderTab}
         onPressMenu={openSidebar}
+        landing={isEmptyLanding}
         onPressTasksHub={() => {
           if (pendingFlows.length > 0) {
             setPendingFlowsSheetOpen(true);
@@ -1230,8 +1412,9 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
           }
         }}
         pendingFlowsCount={pendingFlows.length}
-        onPressNotifications={() => navigation.navigate('ActivitiesTab')}
-        hasNotificationDot={pendingDuesCount > 0 || activeLeadsCount > 0}
+        onPressNotifications={() => setNotificationsSheetOpen(true)}
+        onPressSettings={() => navigation.navigate('ProfileSettings')}
+        hasNotificationDot={hasNotificationDot}
       />
 
       <EmailVerifyBanner />
@@ -1247,13 +1430,16 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
             behavior="padding"
           >
             <View style={styles.flexOne}>
-              <ChatJWallpaper />
+              <ChatJWallpaper landing={isEmptyLanding} />
               <ScrollView
                 ref={scrollRef}
                 style={styles.flexOne}
                 contentContainerStyle={
                   messages.length === 0
-                    ? styles.emptyScrollContent
+                    ? [
+                        styles.emptyScrollContent,
+                        isEmptyLanding ? styles.emptyLandingScrollContent : null
+                      ]
                     : styles.messagesScrollContent
                 }
                 keyboardShouldPersistTaps="handled"
@@ -1265,12 +1451,13 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
               >
                 {messages.length === 0 ? (
                   <>
-                  {workflows.length > 0 ? (
+                  {blueprint || workflows.length > 0 ? (
                     <View style={styles.automationsEmptyWrap}>
                       <AutomationsPanel
                         blueprint={blueprint}
                         workflows={workflows}
                         layout="horizontal"
+                        landing
                         onOpenWorkflow={handleOpenWorkflow}
                         onChecklistItem={handleChecklistItem}
                         onSeeAll={() => setAutomationsSheetOpen(true)}
@@ -1282,6 +1469,7 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                     businessName={businessName}
                     simpleMode={simpleMode}
                     disabled={busy}
+                    landing
                     onPressVoiceBill={() => setTriggerVoiceNonce((n) => n + 1)}
                     onPressQuickPrompt={(prompt) => void sendChatMessage(prompt)}
                   />
@@ -1634,9 +1822,13 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
           onSendText={handleSendText}
           onVoiceAudioReady={(audio) => void handleVoiceAudioReady(audio)}
           onPressAttach={() => setAttachSheetOpen(true)}
-          quickActions={coreLoopQuickActions}
+          quickActions={isEmptyLanding ? undefined : coreLoopQuickActions}
           triggerVoiceNonce={triggerVoiceNonce}
           busy={busy}
+          landing={isEmptyLanding}
+          placeholder={
+            isEmptyLanding ? 'Ask about leads, ads, or calls...' : 'Ask anything'
+          }
         />
       </KeyboardAvoidingView>
         </>
@@ -1748,6 +1940,42 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
           </TouchableOpacity>
         </View>
       </ModalSheet>
+
+      <NotificationsSheet
+        visible={notificationsSheetOpen}
+        onClose={() => setNotificationsSheetOpen(false)}
+        loading={
+          (liveActivitiesQuery.isLoading && !liveActivitiesQuery.data) ||
+          (tasksHubQuery.isLoading && !tasksHubQuery.data)
+        }
+        movements={notificationMovements}
+        pendingApprovals={pendingApprovals}
+        waitingChatsCount={waitingChatsCount}
+        dueInvoicesCount={pendingDuesCount}
+        onPressMovement={handleNotificationMovement}
+        onPressWaitingChats={() => {
+          setNotificationsSheetOpen(false);
+          navigation.navigate('MainTabs', {
+            screen: 'CustomersTab',
+            params: { segment: 'inbox' }
+          });
+        }}
+        onPressDues={() => {
+          setNotificationsSheetOpen(false);
+          navigation.navigate('MainTabs', {
+            screen: 'MoneyTab',
+            params: { segment: 'recovery' }
+          });
+        }}
+        onPressApproval={() => {
+          setNotificationsSheetOpen(false);
+          navigation.navigate('AiTasksHub');
+        }}
+        onOpenLiveActivities={() => {
+          setNotificationsSheetOpen(false);
+          navigation.navigate('ActivitiesTab');
+        }}
+      />
 
       <ModalSheet
         visible={pendingFlowsSheetOpen}
@@ -1987,6 +2215,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 16,
     paddingVertical: 16
+  },
+  emptyLandingScrollContent: {
+    justifyContent: 'flex-start',
+    paddingHorizontal: 0,
+    paddingTop: 4,
+    paddingBottom: 24
   },
   messagesScrollContent: {
     paddingHorizontal: 16,

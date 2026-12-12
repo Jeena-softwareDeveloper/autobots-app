@@ -105,6 +105,9 @@ function normalizeAxiosError(error: AxiosError<ApiErrorResponse>): ApiClientErro
 export const apiClient: AxiosInstance = axios.create({
   baseURL: env.API_BASE_URL.replace(/\/+$/, ''),
   timeout: 20000,
+  // Chat PDF/image base64 payloads can exceed Axios defaults (~10mb).
+  maxBodyLength: 20 * 1024 * 1024,
+  maxContentLength: 20 * 1024 * 1024,
   headers: {
     Accept: 'application/json'
   }

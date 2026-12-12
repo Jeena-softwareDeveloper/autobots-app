@@ -8,6 +8,8 @@ import { workflowService } from '../../services/workflowService';
 import { useAssistantName } from '../../store/assistantNameStore';
 import { useAuthStore } from '../../store/authStore';
 import { useTenantStore } from '../../store/tenantStore';
+import { useThemeStore } from '../../theme/themeStore';
+import { useAppTheme } from '../../theme/useAppTheme';
 
 void ExpoSplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -23,9 +25,22 @@ export interface SplashScreenProps {
 export function SplashScreen({ onReady }: SplashScreenProps): React.JSX.Element {
   const queryClient = useQueryClient();
   const hydrateSession = useAuthStore((state) => state.hydrateSession);
+  const { isDark } = useAppTheme();
+  const [themeReady, setThemeReady] = useState(() => useThemeStore.persist.hasHydrated());
   const [ready, setReady] = useState(false);
   const assistantName = useAssistantName();
   const [statusText, setStatusText] = useState(`Waking up ${assistantName}...`);
+
+  useEffect(() => {
+    if (themeReady) return;
+    const unsub = useThemeStore.persist.onFinishHydration(() => {
+      setThemeReady(true);
+    });
+    if (useThemeStore.persist.hasHydrated()) {
+      setThemeReady(true);
+    }
+    return unsub;
+  }, [themeReady]);
 
   useEffect(() => {
     let active = true;
@@ -65,12 +80,18 @@ export function SplashScreen({ onReady }: SplashScreenProps): React.JSX.Element 
   }, [hydrateSession, queryClient]);
 
   const handleLayout = useCallback(() => {
+    if (!themeReady) return;
     void ExpoSplashScreen.hideAsync().catch(() => undefined);
-  }, []);
+  }, [themeReady]);
+
+  useEffect(() => {
+    if (!themeReady) return;
+    void ExpoSplashScreen.hideAsync().catch(() => undefined);
+  }, [themeReady]);
 
   return (
     <>
-      <StatusBar barStyle="light-content" />
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
       <JeenuSplash ready={ready} statusText={statusText} onLayout={handleLayout} onFinish={onReady} />
     </>
   );

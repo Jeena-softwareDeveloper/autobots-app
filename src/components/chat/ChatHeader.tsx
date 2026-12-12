@@ -1,7 +1,7 @@
-import { Bell, Eraser, ListChecks } from 'lucide-react-native';
+import { Bell, Eraser, ListChecks, Settings, Sparkles } from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import Svg, { Line } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Line, Rect, Stop } from 'react-native-svg';
 import { lightTap } from '../../native/haptics';
 import { useResponsiveScale } from '../../theme/responsive';
 import { DESIGN_TOKENS } from '../../theme/tokens';
@@ -16,10 +16,13 @@ export interface ChatHeaderProps {
   onPressMenu: () => void;
   onPressNotifications: () => void;
   onPressTasksHub?: () => void;
+  onPressSettings?: () => void;
   /** Clears today's chat bubbles; schedules and pending approvals are kept. */
   onPressClearChat?: () => void;
   hasNotificationDot?: boolean;
   pendingFlowsCount?: number;
+  /** Empty home landing mode (AI tab glow; chrome follows app theme). */
+  landing?: boolean;
 }
 
 export function ChatHeader({
@@ -28,9 +31,11 @@ export function ChatHeader({
   onPressMenu,
   onPressNotifications,
   onPressTasksHub,
+  onPressSettings,
   onPressClearChat,
   hasNotificationDot = false,
-  pendingFlowsCount = 0
+  pendingFlowsCount = 0,
+  landing = false
 }: ChatHeaderProps): React.JSX.Element {
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
@@ -40,13 +45,20 @@ export function ChatHeader({
     { key: 'apps', label: 'Apps' }
   ];
 
+  const chromeBg = colors.canvas;
+  const iconBtnBg = colors.surface;
+  const iconBtnBorder = colors.border;
+  const iconColor = colors.textPrimary;
+  const segmentBg = isDark ? colors.elevated : '#F1F5F9';
+  const segmentBorder = colors.border;
+
   return (
     <View
       style={[
         styles.headerOuter,
         {
           paddingTop: 10,
-          backgroundColor: colors.canvas
+          backgroundColor: chromeBg
         }
       ]}
     >
@@ -58,10 +70,10 @@ export function ChatHeader({
           onPressMenu();
         }}
         style={[
-          styles.circleIconBtn,
+          styles.squareIconBtn,
           {
-            backgroundColor: colors.surface,
-            borderColor: colors.border
+            backgroundColor: iconBtnBg,
+            borderColor: iconBtnBorder
           }
         ]}
         accessibilityRole="button"
@@ -73,7 +85,7 @@ export function ChatHeader({
             y1="4"
             x2="16"
             y2="4"
-            stroke={colors.textPrimary}
+            stroke={iconColor}
             strokeWidth={2}
             strokeLinecap="round"
           />
@@ -82,7 +94,7 @@ export function ChatHeader({
             y1="10"
             x2="16"
             y2="10"
-            stroke={colors.textPrimary}
+            stroke={iconColor}
             strokeWidth={2}
             strokeLinecap="round"
           />
@@ -93,13 +105,14 @@ export function ChatHeader({
         style={[
           styles.centerTabsRow,
           {
-            backgroundColor: isDark ? colors.elevated : '#F1F5F9',
-            borderColor: colors.border
+            backgroundColor: segmentBg,
+            borderColor: segmentBorder
           }
         ]}
       >
         {tabs.map((tab) => {
           const active = activeTab === tab.key;
+          const showAiGlow = landing && active && tab.key === 'ai';
           return (
             <TouchableOpacity
               key={tab.key}
@@ -110,26 +123,54 @@ export function ChatHeader({
               }}
               style={[
                 styles.centerTabBtn,
-                active && {
-                  backgroundColor: isDark ? '#3F3F46' : '#FFFFFF'
-                }
+                active &&
+                  !showAiGlow && {
+                    backgroundColor: isDark ? '#3F3F46' : '#FFFFFF'
+                  },
+                showAiGlow ? styles.aiGlowTab : undefined
               ]}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
             >
-              <Text
-                style={[
-                  styles.centerTabText,
-                  {
-                    fontSize: rf(13.5),
-                    color: active ? colors.textPrimary : colors.textMuted,
-                    fontFamily: active ? FONT_FAMILY.bold : FONT_FAMILY.semibold,
-                    fontWeight: active ? '700' : '600'
-                  }
-                ]}
-              >
-                {tab.label}
-              </Text>
+              {showAiGlow ? (
+                <View style={[StyleSheet.absoluteFill, styles.aiGlowFill]} pointerEvents="none">
+                  <Svg width="100%" height="100%" viewBox="0 0 72 28" preserveAspectRatio="none">
+                    <Defs>
+                      <LinearGradient id="aiTabGrad" x1="0" y1="0" x2="1" y2="1">
+                        <Stop offset="0" stopColor="#2563EB" />
+                        <Stop offset="1" stopColor="#7C3AED" />
+                      </LinearGradient>
+                    </Defs>
+                    <Rect x="0" y="0" width="72" height="28" rx="14" fill="url(#aiTabGrad)" />
+                  </Svg>
+                </View>
+              ) : null}
+              <View style={styles.tabLabelRow}>
+                {tab.key === 'ai' && active ? (
+                  <Sparkles
+                    size={12}
+                    strokeWidth={2.4}
+                    color={showAiGlow ? '#E0E7FF' : colors.textPrimary}
+                  />
+                ) : null}
+                <Text
+                  style={[
+                    styles.centerTabText,
+                    {
+                      fontSize: rf(13.5),
+                      color: active
+                        ? showAiGlow
+                          ? '#F8FAFC'
+                          : colors.textPrimary
+                        : colors.textMuted,
+                      fontFamily: active ? FONT_FAMILY.bold : FONT_FAMILY.semibold,
+                      fontWeight: active ? '700' : '600'
+                    }
+                  ]}
+                >
+                  {tab.label}
+                </Text>
+              </View>
             </TouchableOpacity>
           );
         })}
@@ -144,15 +185,15 @@ export function ChatHeader({
               lightTap();
               onPressClearChat();
             }}
-            style={[styles.circleIconBtn, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            style={[styles.squareIconBtn, { backgroundColor: iconBtnBg, borderColor: iconBtnBorder }]}
             accessibilityRole="button"
             accessibilityLabel="Clear chat"
           >
-            <Eraser size={17} strokeWidth={2} color={colors.textPrimary} />
+            <Eraser size={17} strokeWidth={2} color={iconColor} />
           </TouchableOpacity>
         ) : null}
 
-        {onPressTasksHub ? (
+        {onPressTasksHub && !landing ? (
           <TouchableOpacity
             activeOpacity={0.78}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -161,10 +202,10 @@ export function ChatHeader({
               onPressTasksHub();
             }}
             style={[
-              styles.circleIconBtn,
+              styles.squareIconBtn,
               {
-                backgroundColor: colors.surface,
-                borderColor: colors.border
+                backgroundColor: iconBtnBg,
+                borderColor: iconBtnBorder
               }
             ]}
             accessibilityRole="button"
@@ -174,14 +215,14 @@ export function ChatHeader({
                 : 'AI Tasks Hub'
             }
           >
-            <ListChecks size={17} strokeWidth={2} color={colors.textPrimary} />
+            <ListChecks size={17} strokeWidth={2} color={iconColor} />
             {pendingFlowsCount > 0 ? (
               <View
                 style={[
                   styles.countBadge,
                   {
                     backgroundColor: '#D97706',
-                    borderColor: colors.surface
+                    borderColor: iconBtnBg
                   }
                 ]}
               >
@@ -201,28 +242,50 @@ export function ChatHeader({
             onPressNotifications();
           }}
           style={[
-            styles.circleIconBtn,
+            styles.squareIconBtn,
             {
-              backgroundColor: colors.surface,
-              borderColor: colors.border
+              backgroundColor: iconBtnBg,
+              borderColor: iconBtnBorder
             }
           ]}
           accessibilityRole="button"
           accessibilityLabel="Notifications and Live Activities"
         >
-          <Bell size={18} strokeWidth={2} color={colors.textPrimary} />
+          <Bell size={18} strokeWidth={2} color={iconColor} />
           {hasNotificationDot ? (
             <View
               style={[
                 styles.notifDot,
                 {
                   backgroundColor: DESIGN_TOKENS.primary,
-                  borderColor: colors.surface
+                  borderColor: iconBtnBg
                 }
               ]}
             />
           ) : null}
         </TouchableOpacity>
+
+        {onPressSettings ? (
+          <TouchableOpacity
+            activeOpacity={0.78}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            onPress={() => {
+              lightTap();
+              onPressSettings();
+            }}
+            style={[
+              styles.squareIconBtn,
+              {
+                backgroundColor: iconBtnBg,
+                borderColor: iconBtnBorder
+              }
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Settings"
+          >
+            <Settings size={17} strokeWidth={2} color={iconColor} />
+          </TouchableOpacity>
+        ) : null}
       </View>
     </View>
   );
@@ -241,10 +304,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8
   },
-  circleIconBtn: {
+  squareIconBtn: {
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -287,9 +350,24 @@ const styles = StyleSheet.create({
   centerTabBtn: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 5,
-    borderRadius: 999
+    borderRadius: 999,
+    overflow: 'hidden',
+    minWidth: 58
+  },
+  aiGlowTab: {
+    minWidth: 68,
+    backgroundColor: '#2563EB'
+  },
+  aiGlowFill: {
+    borderRadius: 999,
+    overflow: 'hidden'
+  },
+  tabLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4
   },
   centerTabText: {
     letterSpacing: -0.2

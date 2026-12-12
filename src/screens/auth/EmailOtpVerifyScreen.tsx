@@ -224,12 +224,18 @@ export function EmailOtpVerifyScreen({
                   if (codeError) setCodeError(null);
                 }}
                 keyboardType="number-pad"
+                inputMode="numeric"
                 maxLength={OTP_LENGTH}
+                textContentType="oneTimeCode"
+                autoComplete="one-time-code"
+                importantForAutofill="yes"
+                autoFocus
                 caretHidden
-                style={styles.hiddenInput}
+                contextMenuHidden={false}
+                style={styles.codeInput}
               />
 
-              <View style={styles.otpBoxesRow}>
+              <View pointerEvents="none" style={styles.otpBoxesRow}>
                 {OTP_SLOTS.map((slotIndex) => {
                   const digit = code[slotIndex];
                   const isFocused = slotIndex === focusedSlotIndex && code.length < OTP_LENGTH;
@@ -437,11 +443,12 @@ const styles = StyleSheet.create({
     marginTop: 26,
     position: 'relative'
   },
-  hiddenInput: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    opacity: 0
+  codeInput: {
+    ...StyleSheet.absoluteFill,
+    zIndex: 2,
+    opacity: 0.02,
+    color: 'transparent',
+    fontSize: rf(20)
   },
   otpBoxesRow: {
     width: '100%',

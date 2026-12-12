@@ -10,7 +10,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Landmark, Link2 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   AppState,
   FlatList,
   Linking,
@@ -30,6 +29,7 @@ import { HeaderRefreshButton } from '../../components/ui/HeaderRefreshButton';
 import { Input } from '../../components/ui/Input';
 import { ModalSheet } from '../../components/ui/ModalSheet';
 import { SearchInput } from '../../components/ui/SearchInput';
+import { useDialog } from '../../hooks/useDialog';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import { launchOAuthFlow } from '../../native/oauthBrowser';
 import { integrationsService } from '../../services/integrationsService';
@@ -73,7 +73,8 @@ function isPrimaryV1App(item: IntegrationCatalogItem): boolean {
 }
 
 const FILTER_CHIPS: Array<{ key: FilterChipKey; label: string }> = [
-  { key: 'SUGGESTIONS', label: 'v1 Growth Stack' },
+  { key: 'SUGGESTIONS', label: 'Suggestions' },
+  { key: 'ALL', label: 'All' },
   { key: 'CONNECTED', label: 'Connected' }
 ];
 
@@ -161,6 +162,7 @@ export function AppsScreen({
   const activeTenant = useTenantStore((s) => s.activeTenant);
   const assistantName = useAssistantName();
   const showToast = useToastStore((s) => s.showToast);
+  const dialog = useDialog();
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
 
@@ -176,7 +178,6 @@ export function AppsScreen({
   const [apiFieldValues, setApiFieldValues] = useState<Record<string, string>>({});
   const [apiFieldError, setApiFieldError] = useState<string | null>(null);
   const [upiModalVisible, setUpiModalVisible] = useState(false);
-  const [showSecondaryApps, setShowSecondaryApps] = useState(false);
 
   const pendingOAuthReturnRef = useRef(false);
   const handledAutoFocusRef = useRef<string | null>(null);
@@ -263,8 +264,8 @@ export function AppsScreen({
   }, [apps, focusAppKey]);
 
   const connectedCount = useMemo(
-    () => businessApps.filter((item) => item.connected).length,
-    [businessApps]
+    () => apps.filter((item) => item.connected).length,
+    [apps]
   );
 
   const visibleFilterChips = useMemo(
@@ -489,42 +490,43 @@ export function AppsScreen({
 
   const handleConfirmDisconnect = (item: IntegrationCatalogItem): void => {
     lightTap();
-    Alert.alert(
-      `Disconnect ${item.displayName}?`,
-      `${assistantName} will stop running automated ${item.displayName} actions until reconnected.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Disconnect',
-          style: 'destructive',
-          onPress: () => {
-            void (async () => {
-              setBusyAppKey(item.appKey);
-              try {
-                await integrationsService.disconnectApp(item.appKey);
-                successPulse();
-                await invalidateIntegrationQueries();
-                showToast({
-                  type: 'info',
-                  message: `${item.displayName} disconnected`
-                });
-              } catch (error) {
-                errorPulse();
-                showToast({
-                  type: 'error',
-                  message:
-                    error instanceof Error
-                      ? error.message
-                      : `Failed to disconnect ${item.displayName}`
-                });
-              } finally {
-                setBusyAppKey(null);
-              }
-            })();
-          }
-        }
-      ]
-    );
+    dialog.show({
+      title: `Disconnect ${item.displayName}?`,
+      message: `${assistantName} will stop running automated ${item.displayName} actions until reconnected.`,
+      variant: 'danger',
+      confirmLabel: 'Disconnect',
+      cancelLabel: 'Cancel',
+      confirmVariant: 'danger',
+      onConfirm: () => {
+        void handleDisconnectApp(item);
+      }
+    });
+  };
+
+  const handleDisconnectApp = async (
+    item: IntegrationCatalogItem
+  ): Promise<void> => {
+    setBusyAppKey(item.appKey);
+    try {
+      await integrationsService.disconnectApp(item.appKey);
+      successPulse();
+      await invalidateIntegrationQueries();
+      showToast({
+        type: 'info',
+        message: `${item.displayName} disconnected`
+      });
+    } catch (error) {
+      errorPulse();
+      showToast({
+        type: 'error',
+        message:
+          error instanceof Error
+            ? error.message
+            : `Failed to disconnect ${item.displayName}`
+      });
+    } finally {
+      setBusyAppKey(null);
+    }
   };
 
   const blueprintAppKeys = useMemo(
@@ -552,11 +554,6 @@ export function AppsScreen({
     return merged;
   }, [businessApps, suggestedApps]);
 
-  const hiddenSecondaryCount = useMemo(
-    () => growthStackApps.filter((item) => !isPrimaryV1App(item)).length,
-    [growthStackApps]
-  );
-
   const filteredApps = useMemo(() => {
     const trimmedSearch = searchQuery.trim();
     let baseList: IntegrationCatalogItem[];
@@ -564,20 +561,20 @@ export function AppsScreen({
     if (trimmedSearch) {
       const searchPool =
         selectedChip === 'CONNECTED'
-          ? businessApps.filter((item) => item.connected)
+          ? apps.filter((item) => item.connected)
           : selectedChip === 'ALL' || selectedChip === 'SUGGESTIONS'
             ? apps
             : apps.filter((item) => matchesFilterChip(item.category, selectedChip));
       baseList = searchPool.filter((item) => matchesAppSearch(item, trimmedSearch));
     } else if (selectedChip === 'CONNECTED') {
-      baseList = businessApps.filter((item) => item.connected);
+      baseList = apps.filter((item) => item.connected);
     } else if (selectedChip === 'SUGGESTIONS') {
       baseList =
-        showSecondaryApps || (focusAppKey && !isCoreApp(apps.find((item) => item.appKey === focusAppKey)))
+        focusAppKey && !isCoreApp(apps.find((item) => item.appKey === focusAppKey))
           ? growthStackApps
           : growthStackApps.filter(isPrimaryV1App);
     } else if (selectedChip === 'ALL') {
-      baseList = businessApps;
+      baseList = apps;
     } else {
       baseList = businessApps.filter((item) => matchesFilterChip(item.category, selectedChip));
     }
@@ -603,25 +600,13 @@ export function AppsScreen({
       }
       return 0;
     });
-  }, [apps, businessApps, focusAppKey, growthStackApps, searchQuery, selectedChip, showSecondaryApps]);
-
-  const suggestionBusinessLabel = useMemo(() => {
-    const category = activeTenant?.businessCategory?.trim();
-    if (category && category.toLowerCase() !== 'general') {
-      return category;
-    }
-    const name = activeTenant?.businessName?.trim();
-    if (name && !name.endsWith("'s Business")) {
-      return name;
-    }
-    return 'your business';
-  }, [activeTenant?.businessCategory, activeTenant?.businessName]);
+  }, [apps, businessApps, focusAppKey, growthStackApps, searchQuery, selectedChip]);
 
   const cardBg = isDark ? colors.surface : '#FFFFFF';
   const subtleBorder = isDark ? '#27272A' : '#E2E8F0';
   const subtitleText = catalogQuery.isLoading
     ? 'Loading connected apps...'
-    : `${connectedCount} of ${businessApps.length} Apps Connected`;
+    : `${connectedCount} of ${apps.length} Apps Connected`;
 
   const modalFields =
     apiModalApp && apiModalApp.credentialFields.length > 0
@@ -852,84 +837,7 @@ export function AppsScreen({
                     />
                   </View>
                 </View>
-
-                {selectedChip === 'SUGGESTIONS' && filteredApps.length > 0 ? (
-                  <Text
-                    style={[
-                      styles.suggestionsCaption,
-                      { fontSize: rf(12), color: colors.textSecondary }
-                    ]}
-                  >
-                    {connectedCount > 0
-                      ? `${connectedCount} connected first • Core v1.0 Growth Stack for ${suggestionBusinessLabel}`
-                      : `Core v1.0 Growth Stack for ${suggestionBusinessLabel}`}
-                  </Text>
-                ) : null}
               </View>
-            ) : undefined
-          }
-          ListFooterComponent={
-            selectedChip === 'SUGGESTIONS' && !searchQuery.trim() ? (
-              <TouchableOpacity
-                activeOpacity={0.85}
-                accessibilityRole="button"
-                accessibilityState={{ expanded: showSecondaryApps }}
-                onPress={() => {
-                  lightTap();
-                  setShowSecondaryApps((prev) => !prev);
-                }}
-                style={[
-                  styles.v2Card,
-                  {
-                    backgroundColor: isDark ? '#18181B' : '#F8FAFC',
-                    borderColor: subtleBorder
-                  }
-                ]}
-              >
-                <View style={styles.v2HeaderRow}>
-                  <Text
-                    style={[
-                      styles.v2Title,
-                      { fontSize: rf(14), color: colors.textPrimary }
-                    ]}
-                  >
-                    More Integrations (v2)
-                  </Text>
-                  <View
-                    style={[
-                      styles.v2Badge,
-                      {
-                        backgroundColor: isDark ? '#1E293B' : '#EFF6FF',
-                        borderColor: isDark ? '#334155' : '#BFDBFE'
-                      }
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.v2BadgeText,
-                        {
-                          fontSize: rf(10.5),
-                          color: isDark ? '#93C5FD' : '#1D4ED8'
-                        }
-                      ]}
-                    >
-                      {showSecondaryApps
-                        ? 'Hide'
-                        : hiddenSecondaryCount > 0
-                          ? `Show ${hiddenSecondaryCount}`
-                          : 'Coming in v2'}
-                    </Text>
-                  </View>
-                </View>
-                <Text
-                  style={[
-                    styles.v2Subtitle,
-                    { fontSize: rf(12), color: colors.textSecondary }
-                  ]}
-                >
-                  v1.0 is focused on Meta Ads, WhatsApp Business &amp; UPI sales closing. Google Workspace, Razorpay, Shopify, Zoho CRM &amp; 770+ secondary apps roll out fully in v2.
-                </Text>
-              </TouchableOpacity>
             ) : undefined
           }
           ListEmptyComponent={
@@ -1142,6 +1050,7 @@ export function AppsScreen({
           ) : null}
         </View>
       </ModalSheet>
+
     </ScreenWrapper>
   );
 }
@@ -1198,11 +1107,6 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 10,
     paddingBottom: 28
-  },
-  suggestionsCaption: {
-    fontFamily: FONT_FAMILY.medium,
-    paddingHorizontal: 2,
-    marginBottom: 2
   },
   headerBlock: {
     gap: 10
@@ -1270,35 +1174,5 @@ const styles = StyleSheet.create({
   },
   modalBtnHalf: {
     flex: 1
-  },
-  v2Card: {
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    gap: 6,
-    marginTop: 4
-  },
-  v2HeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8
-  },
-  v2Title: {
-    fontFamily: FONT_FAMILY.semibold
-  },
-  v2Badge: {
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 9,
-    paddingVertical: 3
-  },
-  v2BadgeText: {
-    fontFamily: FONT_FAMILY.semibold
-  },
-  v2Subtitle: {
-    fontFamily: FONT_FAMILY.regular,
-    lineHeight: 17
   }
 });

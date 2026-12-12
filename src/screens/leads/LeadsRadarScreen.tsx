@@ -9,7 +9,6 @@ import {
 import { MessageSquare, Send, Users, X } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   FlatList,
   Linking,
   StyleSheet,
@@ -34,6 +33,7 @@ import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Loader } from '../../components/ui/Loader';
 import { SearchInput } from '../../components/ui/SearchInput';
+import { useDialog } from '../../hooks/useDialog';
 import { useAssistantName } from '../../store/assistantNameStore';
 import { errorPulse, lightTap, successPulse } from '../../native/haptics';
 import { useCallThenLogOutcome } from '../../native/useCallThenLogOutcome';
@@ -62,6 +62,7 @@ export function LeadsRadarScreen({
   const queryClient = useQueryClient();
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
   const showToast = useToastStore((s) => s.showToast);
+  const dialog = useDialog();
   const { colors, isDark } = useAppTheme();
   const { rf } = useResponsiveScale();
 
@@ -190,14 +191,14 @@ export function LeadsRadarScreen({
   });
 
   const handleAiCall = (lead: Lead): void => {
-    Alert.alert(
-      `AI call ${lead.contactName}?`,
-      `${assistantName} will call in Tamil / English, answer questions and update this lead with the result.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Call now', onPress: () => aiCallMutation.mutate(lead) }
-      ]
-    );
+    dialog.show({
+      title: `AI call ${lead.contactName}?`,
+      message: `${assistantName} will call in Tamil / English, answer questions and update this lead with the result.`,
+      variant: 'info',
+      confirmLabel: 'Call now',
+      cancelLabel: 'Cancel',
+      onConfirm: () => aiCallMutation.mutate(lead)
+    });
   };
 
   const handleOpenWhatsApp = (lead: Lead): void => {

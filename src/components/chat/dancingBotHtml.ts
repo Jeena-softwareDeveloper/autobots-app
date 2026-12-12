@@ -108,6 +108,41 @@ new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parse(bytes.buffer, '', (gltf
   scene.add(root);
   const parts = [];
   model.traverse((o) => { if (o.isMesh) parts.push(o); });
+
+  // The GLB's screen-left lower arm ("_R") was exported turned flat, fingers aimed at the camera.
+  // Rebuild that forearm, wrist and hand as a mirror of the good side so the hand reads as 3D.
+  function mirrorGeometry(src) {
+    const geo = src.clone();
+    geo.scale(-1, 1, 1);
+    const index = geo.index;
+    if (index) {
+      const a = index.array;
+      for (let i = 0; i < a.length; i += 3) {
+        const tmp = a[i + 1];
+        a[i + 1] = a[i + 2];
+        a[i + 2] = tmp;
+      }
+      index.needsUpdate = true;
+    }
+    return geo;
+  }
+  const axleL = parts.find((o) => o.name === 'ShoulderAxle_L');
+  const axleR = parts.find((o) => o.name === 'ShoulderAxle_R');
+  if (axleL && axleR) {
+    const mirrorX = (axleL.position.x + axleR.position.x) / 2;
+    const sources = ['Forearm_L', 'WristCuffG_L', 'WristCuffY_L', 'Palm_L', 'Thumb_L'];
+    for (let i = 0; i < 4; i++) sources.push('Finger_L' + i, 'Knuckle_L' + i);
+    for (const lName of sources) {
+      const L = parts.find((o) => o.name === lName);
+      const R = parts.find((o) => o.name === lName.replace('_L', '_R'));
+      if (!L || !R) continue;
+      R.geometry = mirrorGeometry(L.geometry);
+      R.position.set(mirrorX * 2 - L.position.x, L.position.y, L.position.z);
+      R.scale.copy(L.scale);
+      R.rotation.set(0, 0, 0);
+    }
+  }
+
   const zero = new THREE.Vector3();
   const taken = new Set();
   const take = (re) => parts.filter((o) => !taken.has(o) && re.test(o.name)).map((o) => { taken.add(o); return o; });

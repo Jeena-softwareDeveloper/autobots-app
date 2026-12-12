@@ -8,8 +8,11 @@
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
-      "backgroundColor": "#090D16",
-      "resizeMode": "contain"
+      "backgroundColor": "#F1F5F9",
+      "resizeMode": "contain",
+      "dark": {
+        "backgroundColor": "#090D16"
+      }
     },
     "ios": {
       "supportsTablet": false,
@@ -41,7 +44,15 @@
     "plugins": [
       "expo-font",
       "expo-secure-store",
-      "expo-splash-screen",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F1F5F9",
+          "dark": {
+            "backgroundColor": "#090D16"
+          }
+        }
+      ],
       [
         "expo-audio",
         {

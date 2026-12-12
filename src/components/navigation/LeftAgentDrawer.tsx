@@ -2,6 +2,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  BookOpen,
   Check,
   ChevronDown,
   ChevronsRight,
@@ -15,13 +16,12 @@ import {
   LayoutGrid,
   Monitor,
   Moon,
-  Settings,
+  Sparkles,
   Sun,
   Users
 } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   BackHandler,
   Dimensions,
   ScrollView,
@@ -55,6 +55,7 @@ import { tenantService } from '../../services/tenantService';
 import { useAuthStore } from '../../store/authStore';
 import { useSidebarStore } from '../../store/sidebarStore';
 import { useTenantStore } from '../../store/tenantStore';
+import { useDialog } from '../../hooks/useDialog';
 import { useToastStore } from '../../store/toastStore';
 import { useResponsiveScale } from '../../theme/responsive';
 import type { ThemeMode } from '../../theme/themePalette';
@@ -93,6 +94,7 @@ export function LeftAgentDrawer(): React.JSX.Element {
   const activeTenantId = useTenantStore((s) => s.activeTenantId);
   const activeTenant = useTenantStore((s) => s.activeTenant);
   const showToast = useToastStore((s) => s.showToast);
+  const dialog = useDialog();
   const queryClient = useQueryClient();
 
   const [queriesWarm, setQueriesWarm] = useState(false);
@@ -373,46 +375,34 @@ export function LeftAgentDrawer(): React.JSX.Element {
                 activeOpacity={0.76}
                 onPress={() => {
                   lightTap();
-                  Alert.alert(
-                    'Clear chat?',
-                    "Today's messages will be cleared. Your schedules, automations and pending approvals stay safe.",
-                    [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Clear',
-                        style: 'destructive',
-                        onPress: () => {
-                          triggerClearChat();
-                          navigation.navigate('MainTabs', { screen: 'HomeTab' });
-                        }
-                      }
-                    ]
-                  );
+                  dialog.show({
+                    title: "Clear today's chat?",
+                    message:
+                      "This removes today's messages from your screen. Schedules, automations, and pending approvals stay exactly as they are.",
+                    variant: 'danger',
+                    confirmLabel: 'Clear chat',
+                    cancelLabel: 'Keep chat',
+                    confirmVariant: 'danger',
+                    onConfirm: () => {
+                      closeSidebar();
+                      triggerClearChat();
+                      navigation.navigate('MainTabs', { screen: 'HomeTab' });
+                    }
+                  });
                 }}
                 style={[styles.menuItemRow, { borderBottomColor: colors.border }]}
                 accessibilityRole="button"
                 accessibilityLabel="Clear today's chat"
               >
                 <Eraser size={19} strokeWidth={1.9} color={colors.textPrimary} />
-                <View style={styles.flexOne}>
-                  <Text
-                    style={[
-                      styles.menuItemText,
-                      { fontSize: rf(14.5), color: colors.textPrimary }
-                    ]}
-                  >
-                    Clear Chat
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.conversationMeta,
-                      { fontSize: rf(11.5), color: colors.textMuted }
-                    ]}
-                  >
-                    Auto-clears daily at 12:00 AM
-                  </Text>
-                </View>
+                <Text
+                  style={[
+                    styles.menuItemText,
+                    { fontSize: rf(14.5), color: colors.textPrimary }
+                  ]}
+                >
+                  Clear Chat
+                </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -503,7 +493,7 @@ export function LeftAgentDrawer(): React.JSX.Element {
                     })
                   )
                 }
-                style={styles.menuItemLastRow}
+                style={[styles.menuItemRow, { borderBottomColor: colors.border }]}
                 accessibilityRole="button"
               >
                 <Users size={19} strokeWidth={1.9} color={colors.textPrimary} />
@@ -514,6 +504,42 @@ export function LeftAgentDrawer(): React.JSX.Element {
                   ]}
                 >
                   Leads
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.76}
+                onPress={() => navigateAndClose(() => navigation.navigate('TenantSkills'))}
+                style={[styles.menuItemRow, { borderBottomColor: colors.border }]}
+                accessibilityRole="button"
+                accessibilityLabel="Open skills"
+              >
+                <Sparkles size={19} strokeWidth={1.9} color={colors.textPrimary} />
+                <Text
+                  style={[
+                    styles.menuItemText,
+                    { fontSize: rf(14.5), color: colors.textPrimary }
+                  ]}
+                >
+                  Skills
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.76}
+                onPress={() => navigateAndClose(() => navigation.navigate('KnowledgeBase'))}
+                style={styles.menuItemLastRow}
+                accessibilityRole="button"
+                accessibilityLabel="Open documents"
+              >
+                <BookOpen size={19} strokeWidth={1.9} color={colors.textPrimary} />
+                <Text
+                  style={[
+                    styles.menuItemText,
+                    { fontSize: rf(14.5), color: colors.textPrimary }
+                  ]}
+                >
+                  Documents
                 </Text>
               </TouchableOpacity>
             </View>
@@ -715,7 +741,13 @@ export function LeftAgentDrawer(): React.JSX.Element {
               onPress={() =>
                 navigateAndClose(() => navigation.navigate('ProfileSettings'))
               }
-              style={styles.profileRow}
+              style={[
+                styles.profileRow,
+                {
+                  backgroundColor: isDark ? '#2C2C32' : '#FFFFFF',
+                  borderColor: isDark ? '#45454E' : '#E6EDF5'
+                }
+              ]}
               accessibilityRole="button"
               accessibilityLabel="Open account profile"
             >
@@ -728,7 +760,7 @@ export function LeftAgentDrawer(): React.JSX.Element {
                 numberOfLines={1}
                 style={[
                   styles.userNameText,
-                  { fontSize: rf(15), color: colors.textPrimary }
+                  { fontSize: rf(16), color: colors.textPrimary }
                 ]}
               >
                 {displayName}
@@ -745,8 +777,8 @@ export function LeftAgentDrawer(): React.JSX.Element {
                 style={[
                   styles.languageChipBtn,
                   {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.border
+                    backgroundColor: isDark ? '#2C2C32' : '#FFFFFF',
+                    borderColor: isDark ? '#45454E' : '#E6EDF5'
                   }
                 ]}
                 accessibilityRole="button"
@@ -754,15 +786,15 @@ export function LeftAgentDrawer(): React.JSX.Element {
               >
                 {themeMode === 'dark' ? (
                   <Moon
-                    size={15}
+                    size={17}
                     strokeWidth={2}
                     color={isDark ? '#FBBF24' : '#4F46E5'}
                   />
                 ) : themeMode === 'light' ? (
-                  <Sun size={15} strokeWidth={2} color="#D97706" />
+                  <Sun size={17} strokeWidth={2} color="#D97706" />
                 ) : (
                   <Monitor
-                    size={15}
+                    size={17}
                     strokeWidth={2}
                     color={isDark ? '#60A5FA' : DESIGN_TOKENS.primary}
                   />
@@ -771,7 +803,7 @@ export function LeftAgentDrawer(): React.JSX.Element {
                   numberOfLines={1}
                   style={[
                     styles.languageChipText,
-                    { fontSize: rf(12), color: colors.textPrimary }
+                    { fontSize: rf(13.5), color: colors.textPrimary }
                   ]}
                 >
                   {themeMode === 'dark'
@@ -791,15 +823,15 @@ export function LeftAgentDrawer(): React.JSX.Element {
                 style={[
                   styles.languageChipBtn,
                   {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.border
+                    backgroundColor: isDark ? '#2C2C32' : '#FFFFFF',
+                    borderColor: isDark ? '#45454E' : '#E6EDF5'
                   }
                 ]}
                 accessibilityRole="button"
                 accessibilityLabel="Configure language"
               >
                 <Languages
-                  size={15}
+                  size={17}
                   strokeWidth={2}
                   color={isDark ? '#60A5FA' : DESIGN_TOKENS.primary}
                 />
@@ -807,29 +839,11 @@ export function LeftAgentDrawer(): React.JSX.Element {
                   numberOfLines={1}
                   style={[
                     styles.languageChipText,
-                    { fontSize: rf(12), color: colors.textPrimary }
+                    { fontSize: rf(13.5), color: colors.textPrimary }
                   ]}
                 >
                   {activeLanguageOption.shortLabel}
                 </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                activeOpacity={0.78}
-                onPress={() =>
-                  navigateAndClose(() => navigation.navigate('ProfileSettings'))
-                }
-                style={[
-                  styles.bottomCircleBtn,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.border
-                  }
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Open settings"
-              >
-                <Settings size={19} strokeWidth={1.9} color={colors.textPrimary} />
               </TouchableOpacity>
             </View>
           </View>
@@ -1004,7 +1018,12 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11
+    gap: 10,
+    minHeight: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    paddingLeft: 6,
+    paddingRight: 12
   },
   userNameText: {
     flex: 1,
@@ -1149,32 +1168,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: 10,
     paddingHorizontal: 16,
     paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth
   },
-  bottomCircleBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
   bottomActionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6
+    gap: 8
   },
   languageChipBtn: {
-    height: 36,
-    borderRadius: 18,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
-    paddingHorizontal: 10,
+    paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5
+    gap: 6
   },
   languageChipText: {
     fontFamily: FONT_FAMILY.semibold

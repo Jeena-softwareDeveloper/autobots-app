@@ -26,7 +26,7 @@ export const useToastStore = create<ToastState>((set) => ({
     set({ toast: { id, type, message } });
     toastTimer = setTimeout(() => {
       set((state) => (state.toast?.id === id ? { toast: null } : state));
-    }, 4000);
+    }, 2500);
   },
   hideToast: () => {
     if (toastTimer) {

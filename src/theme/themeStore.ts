@@ -11,22 +11,23 @@ interface ThemeState {
 export const useThemeStore = create<ThemeState>()(
   persist(
     (set) => ({
-      mode: 'light',
+      mode: 'system',
       setMode: (mode) => set({ mode })
     }),
     {
       name: 'jeenora_theme_mode',
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => AsyncStorage),
       migrate: (persistedState, version) => {
-        if (version < 2) {
-          return { mode: 'light' } as ThemeState;
-        }
         const raw = persistedState as { mode?: ThemeMode } | undefined;
+        // v1/v2 defaulted to light; from v3 onward default follows the phone theme.
+        if (version < 3 && (!raw?.mode || raw.mode === 'light')) {
+          return { mode: 'system' } as ThemeState;
+        }
         const mode: ThemeMode =
           raw?.mode === 'light' || raw?.mode === 'dark' || raw?.mode === 'system'
             ? raw.mode
-            : 'light';
+            : 'system';
         return { mode } as ThemeState;
       }
     }

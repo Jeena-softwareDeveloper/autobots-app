@@ -72,10 +72,20 @@ export interface JeenuChatHistoryMessage {
   text: string;
 }
 
+export interface JeenuChatAttachment {
+  /** Remote HTTPS URL the model can fetch. */
+  url?: string;
+  /** Raw or data-URL base64 payload for image/* or application/pdf. */
+  data?: string;
+  mimeType: string;
+  name?: string;
+}
+
 export interface JeenuChatPayload {
   message: string;
   sessionId?: string;
   history?: JeenuChatHistoryMessage[];
+  attachments?: JeenuChatAttachment[];
 }
 
 export interface ConnectAppAlternative {
