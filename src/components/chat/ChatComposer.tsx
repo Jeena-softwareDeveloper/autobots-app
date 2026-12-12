@@ -76,6 +76,8 @@ export interface ChatComposerProps {
   onVoiceAudioReady: (audio: RecordedAudioResult) => void;
   onPressAttach?: () => void;
   quickActions?: ComposerQuickAction[];
+  /** When true, chips start hidden; a sparkle toggle in the input bar reveals them. */
+  quickActionsAutoHide?: boolean;
   triggerVoiceNonce?: number;
   busy?: boolean;
   placeholder?: string;
@@ -108,6 +110,7 @@ export function ChatComposer({
   onVoiceAudioReady,
   onPressAttach,
   quickActions,
+  quickActionsAutoHide = false,
   triggerVoiceNonce = 0,
   busy = false,
   placeholder = 'Ask anything',
@@ -128,6 +131,11 @@ export function ChatComposer({
   const [pendingAttachments, setPendingAttachments] = useState<PendingChatAttachment[]>([]);
   const [attaching, setAttaching] = useState(false);
   const [attachSheetOpen, setAttachSheetOpen] = useState(false);
+  const [chipsOpen, setChipsOpen] = useState(!quickActionsAutoHide);
+
+  useEffect(() => {
+    setChipsOpen(!quickActionsAutoHide);
+  }, [quickActionsAutoHide]);
 
   const committedRef = useRef('');
   const interimRef = useRef('');
@@ -598,6 +606,9 @@ export function ChatComposer({
   const outerBg = colors.canvas;
   const iconFg = colors.textPrimary;
   const sendFg = '#FFFFFF';
+  const hasQuickActions = Boolean(quickActions && quickActions.length > 0);
+  const showQuickChips = hasQuickActions && !listening && chipsOpen;
+  const showChipsToggle = hasQuickActions && quickActionsAutoHide && !listening;
 
   return (
     <View
@@ -605,7 +616,7 @@ export function ChatComposer({
         styles.outerWrap,
         {
           backgroundColor: outerBg,
-          paddingBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 12)
+          paddingBottom: keyboardVisible ? 6 : Math.max(insets.bottom, 8)
         }
       ]}
     >
@@ -705,15 +716,18 @@ export function ChatComposer({
         </ScrollView>
       ) : null}
 
-      {quickActions && quickActions.length > 0 && !listening ? (
+      {showQuickChips ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           overScrollMode="never"
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.quickChipsRow}
+          contentContainerStyle={[
+            styles.quickChipsRow,
+            quickActionsAutoHide ? styles.quickChipsRowCompact : null
+          ]}
         >
-          {quickActions.map((chip) => {
+          {quickActions!.map((chip) => {
             const isPrimary = chip.variant === 'primary';
             const accent =
               chip.accentColor ??
@@ -744,6 +758,7 @@ export function ChatComposer({
                 }}
                 style={[
                   styles.quickChip,
+                  quickActionsAutoHide ? styles.quickChipCompact : null,
                   {
                     backgroundColor: chipBg,
                     borderColor: chipBorder,
@@ -759,7 +774,7 @@ export function ChatComposer({
                   style={[
                     styles.quickChipText,
                     {
-                      fontSize: rf(13),
+                      fontSize: rf(quickActionsAutoHide ? 12.5 : 13),
                       color: labelColor
                     }
                   ]}
@@ -808,6 +823,37 @@ export function ChatComposer({
             <Plus size={18} strokeWidth={2.2} color={iconFg} />
           )}
         </TouchableOpacity>
+
+        {showChipsToggle ? (
+          <TouchableOpacity
+            activeOpacity={0.78}
+            onPress={() => {
+              lightTap();
+              setChipsOpen((prev) => !prev);
+            }}
+            disabled={busy}
+            style={[
+              styles.circleActionBtn,
+              {
+                backgroundColor: chipsOpen
+                  ? isDark
+                    ? '#172554'
+                    : DESIGN_TOKENS.softIndigo
+                  : secondaryPillBg,
+                opacity: busy ? 0.55 : 1
+              }
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel={chipsOpen ? 'Hide quick actions' : 'Show quick actions'}
+            accessibilityState={{ selected: chipsOpen }}
+          >
+            <Sparkles
+              size={16}
+              strokeWidth={2.2}
+              color={chipsOpen ? (isDark ? '#93C5FD' : DESIGN_TOKENS.primary) : iconFg}
+            />
+          </TouchableOpacity>
+        ) : null}
 
         <View style={styles.inputWrap}>
           {displayedText.length === 0 ? (
@@ -932,8 +978,8 @@ export function ChatComposer({
 
 const styles = StyleSheet.create({
   outerWrap: {
-    paddingTop: 6,
-    gap: 10
+    paddingTop: 4,
+    gap: 8
   },
   listeningBanner: {
     flexDirection: 'row',
@@ -992,6 +1038,10 @@ const styles = StyleSheet.create({
     gap: 8,
     alignItems: 'center'
   },
+  quickChipsRowCompact: {
+    marginBottom: 6,
+    gap: 6
+  },
   quickChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1001,6 +1051,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 8
+  },
+  quickChipCompact: {
+    minHeight: 32,
+    height: 32,
+    paddingHorizontal: 12,
+    paddingVertical: 0
   },
   chipDot: {
     width: 7,

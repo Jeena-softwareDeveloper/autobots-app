@@ -1413,7 +1413,6 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
         }}
         pendingFlowsCount={pendingFlows.length}
         onPressNotifications={() => setNotificationsSheetOpen(true)}
-        onPressSettings={() => navigation.navigate('ProfileSettings')}
         hasNotificationDot={hasNotificationDot}
       />
 
@@ -1639,102 +1638,78 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
                           }}
                           style={styles.assistantRow}
                         >
-                          <View style={styles.assistantAvatarCol}>
-                            <JeenuAvatar size="sm" />
+                          <View style={styles.assistantMetaRow}>
+                            <JeenuAvatar size="xs" />
+                            <Text
+                              style={[
+                                styles.assistantName,
+                                { fontSize: rf(13), color: colors.textPrimary }
+                              ]}
+                            >
+                              {assistantName}
+                            </Text>
                           </View>
-                          <View style={styles.flexOne}>
-                            <View style={styles.assistantMetaRow}>
-                              <Text
-                                style={[
-                                  styles.assistantName,
-                                  { fontSize: rf(14), color: colors.textPrimary }
-                                ]}
-                              >
-                                {assistantName}
-                              </Text>
-                              {businessName ? (
-                                <View
-                                  style={[
-                                    styles.assistantBizChip,
-                                    {
-                                      backgroundColor: isDark ? '#27272A' : '#EEF2F6'
-                                    }
-                                  ]}
-                                >
-                                  <Text
-                                    numberOfLines={1}
-                                    style={[
-                                      styles.assistantBizText,
-                                      { fontSize: rf(11), color: colors.textSecondary }
-                                    ]}
-                                  >
-                                    {businessName}
-                                  </Text>
-                                </View>
-                              ) : null}
-                            </View>
-                            <FormattedBotMessage
-                              text={msg.text}
-                              hasWidget={Boolean(msg.uiWidget)}
-                              onRunPrompt={(prompt) => void sendChatMessage(prompt)}
-                            />
-                            {(() => {
-                              const widgetCard = mapUiWidgetToSkillCard(msg.uiWidget);
-                              if (!widgetCard) {
-                                return null;
-                              }
-                              return (
-                                <SkillActionCard
-                                  data={widgetCard}
-                                  autoOpenGuided={
-                                    Boolean(msg.isLiveSessionMessage) &&
-                                    !answeredGuidedIds.has(msg.id)
-                                  }
-                                  guidedInitiallySubmitted={answeredGuidedIds.has(msg.id)}
-                                  guidedOpenNonce={guidedOpenNonceMap[msg.id] ?? 0}
-                                  onActionExecuted={handleMarkActionExecuted}
-                                  onTriggerSkill={handleTriggerSkill}
-                                  onOpenLeads={() =>
-                                    navigation.navigate('MainTabs', {
-                                      screen: 'CustomersTab',
-                                      params: { segment: 'leads' }
-                                    })
-                                  }
-                                  onOpenLeadDetail={(leadId) =>
-                                    navigation.navigate('LeadDetail', { leadId })
-                                  }
-                                  onOpenChat={handleOpenChatFromLead}
-                                  onOpenInvoice={(invoiceId) =>
-                                    navigation.navigate('InvoiceDetail', { invoiceId })
-                                  }
-                                  onOpenDues={() =>
-                                    navigation.navigate('MainTabs', {
-                                      screen: 'MoneyTab',
-                                      params: { segment: 'recovery' }
-                                    })
-                                  }
-                                  onOpenConnections={() => navigation.navigate('Apps')}
-                                  onOpenApps={(appKey, autoConnect, searchQuery) =>
-                                    navigation.navigate(
-                                      'Apps',
-                                      appKey || searchQuery
-                                        ? {
-                                            focusAppKey: appKey,
-                                            autoConnect,
-                                            initialSearch: searchQuery,
-                                            searchTrigger: Date.now()
-                                          }
-                                        : undefined
-                                    )
-                                  }
-                                  onRunPrompt={(prompt) => {
-                                    void sendChatMessage(prompt);
-                                  }}
-                                  onMutationComplete={invalidateDashboard}
-                                />
-                              );
-                            })()}
-                          </View>
+                          <FormattedBotMessage
+                            text={msg.text}
+                            hasWidget={Boolean(msg.uiWidget)}
+                            onRunPrompt={(prompt) => void sendChatMessage(prompt)}
+                          />
+                          {(() => {
+                            const widgetCard = mapUiWidgetToSkillCard(msg.uiWidget);
+                            if (!widgetCard) {
+                              return null;
+                            }
+                            return (
+                              <SkillActionCard
+                                data={widgetCard}
+                                autoOpenGuided={
+                                  Boolean(msg.isLiveSessionMessage) &&
+                                  !answeredGuidedIds.has(msg.id)
+                                }
+                                guidedInitiallySubmitted={answeredGuidedIds.has(msg.id)}
+                                guidedOpenNonce={guidedOpenNonceMap[msg.id] ?? 0}
+                                onActionExecuted={handleMarkActionExecuted}
+                                onTriggerSkill={handleTriggerSkill}
+                                onOpenLeads={() =>
+                                  navigation.navigate('MainTabs', {
+                                    screen: 'CustomersTab',
+                                    params: { segment: 'leads' }
+                                  })
+                                }
+                                onOpenLeadDetail={(leadId) =>
+                                  navigation.navigate('LeadDetail', { leadId })
+                                }
+                                onOpenChat={handleOpenChatFromLead}
+                                onOpenInvoice={(invoiceId) =>
+                                  navigation.navigate('InvoiceDetail', { invoiceId })
+                                }
+                                onOpenDues={() =>
+                                  navigation.navigate('MainTabs', {
+                                    screen: 'MoneyTab',
+                                    params: { segment: 'recovery' }
+                                  })
+                                }
+                                onOpenConnections={() => navigation.navigate('Apps')}
+                                onOpenApps={(appKey, autoConnect, searchQuery) =>
+                                  navigation.navigate(
+                                    'Apps',
+                                    appKey || searchQuery
+                                      ? {
+                                          focusAppKey: appKey,
+                                          autoConnect,
+                                          initialSearch: searchQuery,
+                                          searchTrigger: Date.now()
+                                        }
+                                      : undefined
+                                  )
+                                }
+                                onRunPrompt={(prompt) => {
+                                  void sendChatMessage(prompt);
+                                }}
+                                onMutationComplete={invalidateDashboard}
+                              />
+                            );
+                          })()}
                         </View>
                       )
                     )}
@@ -1822,7 +1797,8 @@ export function HomeDashboardScreen({ navigation }: Props): React.JSX.Element {
           onSendText={handleSendText}
           onVoiceAudioReady={(audio) => void handleVoiceAudioReady(audio)}
           onPressAttach={() => setAttachSheetOpen(true)}
-          quickActions={isEmptyLanding ? undefined : coreLoopQuickActions}
+          quickActions={coreLoopQuickActions}
+          quickActionsAutoHide={!isEmptyLanding}
           triggerVoiceNonce={triggerVoiceNonce}
           busy={busy}
           landing={isEmptyLanding}
@@ -2223,10 +2199,10 @@ const styles = StyleSheet.create({
     paddingBottom: 24
   },
   messagesScrollContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 16,
-    gap: 12
+    gap: 14
   },
   loadOlderPill: {
     alignSelf: 'center',
@@ -2243,44 +2219,31 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end'
   },
   userBubble: {
-    maxWidth: '84%',
+    maxWidth: '82%',
     borderRadius: 18,
     borderTopRightRadius: 4,
     borderWidth: 1,
     paddingHorizontal: 14,
-    paddingVertical: 10
+    paddingVertical: 9
   },
   userBubbleText: {
     fontFamily: FONT_FAMILY.medium
   },
   assistantRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10
+    width: '100%'
   },
   standaloneCardWrap: {
     width: '100%'
   },
-  assistantAvatarCol: {
-    paddingTop: 2
-  },
   assistantMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     marginBottom: 4
   },
   assistantName: {
     fontFamily: FONT_FAMILY.bold,
     fontWeight: '700'
-  },
-  assistantBizChip: {
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 2
-  },
-  assistantBizText: {
-    fontFamily: FONT_FAMILY.medium
   },
   assistantText: {
     fontFamily: FONT_FAMILY.regular

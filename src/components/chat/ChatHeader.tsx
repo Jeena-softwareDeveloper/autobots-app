@@ -1,4 +1,4 @@
-import { Bell, Eraser, ListChecks, Settings, Sparkles } from 'lucide-react-native';
+import { Bell, Eraser, ListChecks, Sparkles } from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Line, Rect, Stop } from 'react-native-svg';
@@ -16,7 +16,6 @@ export interface ChatHeaderProps {
   onPressMenu: () => void;
   onPressNotifications: () => void;
   onPressTasksHub?: () => void;
-  onPressSettings?: () => void;
   /** Clears today's chat bubbles; schedules and pending approvals are kept. */
   onPressClearChat?: () => void;
   hasNotificationDot?: boolean;
@@ -31,7 +30,6 @@ export function ChatHeader({
   onPressMenu,
   onPressNotifications,
   onPressTasksHub,
-  onPressSettings,
   onPressClearChat,
   hasNotificationDot = false,
   pendingFlowsCount = 0,
@@ -57,7 +55,7 @@ export function ChatHeader({
       style={[
         styles.headerOuter,
         {
-          paddingTop: 10,
+          paddingTop: 6,
           backgroundColor: chromeBg
         }
       ]}
@@ -264,28 +262,6 @@ export function ChatHeader({
             />
           ) : null}
         </TouchableOpacity>
-
-        {onPressSettings ? (
-          <TouchableOpacity
-            activeOpacity={0.78}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            onPress={() => {
-              lightTap();
-              onPressSettings();
-            }}
-            style={[
-              styles.squareIconBtn,
-              {
-                backgroundColor: iconBtnBg,
-                borderColor: iconBtnBorder
-              }
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Settings"
-          >
-            <Settings size={17} strokeWidth={2} color={iconColor} />
-          </TouchableOpacity>
-        ) : null}
       </View>
     </View>
   );
@@ -296,18 +272,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    minHeight: 50,
     paddingHorizontal: 14,
-    paddingBottom: 10
+    paddingBottom: 6
   },
   rightCluster: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8
+    gap: 6
   },
   squareIconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -315,8 +292,8 @@ const styles = StyleSheet.create({
   },
   notifDot: {
     position: 'absolute',
-    top: 8,
-    right: 9,
+    top: 7,
+    right: 8,
     width: 8,
     height: 8,
     borderRadius: 4,
@@ -345,19 +322,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: 999,
     borderWidth: 1,
-    padding: 3
+    padding: 2
   },
   centerTabBtn: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
     borderRadius: 999,
     overflow: 'hidden',
-    minWidth: 58
+    minWidth: 54
   },
   aiGlowTab: {
-    minWidth: 68,
+    minWidth: 64,
     backgroundColor: '#2563EB'
   },
   aiGlowFill: {

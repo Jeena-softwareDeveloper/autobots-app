@@ -22,6 +22,12 @@ export interface TaskMenuItem {
   icon?: 'receipt' | 'wallet' | 'users' | 'chart' | 'rocket' | 'sparkles';
 }
 
+const LIST_ITEM_RE = /^\s*(?:[-•*]|\d+[.)])\s+/;
+
+function collapseBlankLines(text: string): string {
+  return text.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 function renderTaskIcon(
   icon: TaskMenuItem['icon'],
   key: string,
@@ -173,6 +179,115 @@ export function RichInlineText({
   );
 }
 
+type MessageBlock =
+  | { kind: 'paragraph'; text: string }
+  | { kind: 'listItem'; text: string };
+
+function parseMessageBlocks(rawText: string): MessageBlock[] {
+  const normalized = collapseBlankLines(rawText);
+  if (!normalized) {
+    return [];
+  }
+
+  const paragraphs = normalized.split(/\n{2,}/);
+  const blocks: MessageBlock[] = [];
+
+  for (const paragraph of paragraphs) {
+    const lines = paragraph.split(/\r?\n/);
+    const listLines = lines.filter((line) => LIST_ITEM_RE.test(line));
+    const allList =
+      listLines.length === lines.length &&
+      lines.every((line) => LIST_ITEM_RE.test(line) || !line.trim());
+
+    if (allList || (listLines.length >= 2 && listLines.length === lines.filter((l) => l.trim()).length)) {
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        blocks.push({
+          kind: 'listItem',
+          text: line.replace(LIST_ITEM_RE, '').trim()
+        });
+      }
+      continue;
+    }
+
+    // Mixed paragraph: peel list lines into their own blocks, keep prose together.
+    let proseBuf: string[] = [];
+    const flushProse = () => {
+      if (proseBuf.length === 0) return;
+      blocks.push({ kind: 'paragraph', text: proseBuf.join('\n') });
+      proseBuf = [];
+    };
+
+    for (const line of lines) {
+      if (LIST_ITEM_RE.test(line)) {
+        flushProse();
+        blocks.push({
+          kind: 'listItem',
+          text: line.replace(LIST_ITEM_RE, '').trim()
+        });
+      } else if (line.trim()) {
+        proseBuf.push(line);
+      }
+    }
+    flushProse();
+  }
+
+  return blocks;
+}
+
+function DenseBotBody({
+  text,
+  onRunPrompt
+}: {
+  text: string;
+  onRunPrompt?: (prompt: string) => void;
+}): React.JSX.Element {
+  const { colors } = useAppTheme();
+  const { rf } = useResponsiveScale();
+  const fontSize = rf(14.5);
+  const lineHeight = rf(21);
+  const blocks = useMemo(() => parseMessageBlocks(text), [text]);
+
+  return (
+    <View style={styles.bodyStack}>
+      {blocks.map((block, index) => {
+        const isLast = index === blocks.length - 1;
+        if (block.kind === 'listItem') {
+          return (
+            <View
+              key={`li-${index}`}
+              style={[styles.listItemRow, !isLast ? styles.listItemSpacing : null]}
+            >
+              <Text style={[styles.listBullet, { fontSize, lineHeight, color: colors.textMuted }]}>
+                {'•'}
+              </Text>
+              <View style={styles.listItemBody}>
+                <RichInlineText
+                  text={block.text}
+                  fontSize={fontSize}
+                  lineHeight={lineHeight}
+                  onPressCodeToken={onRunPrompt}
+                />
+              </View>
+            </View>
+          );
+        }
+
+        return (
+          <View key={`p-${index}`} style={!isLast ? styles.paragraphSpacing : null}>
+            <RichInlineText
+              text={block.text}
+              fontSize={fontSize}
+              lineHeight={lineHeight}
+              onPressCodeToken={onRunPrompt}
+            />
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 export function TaskMenuCard({
   tasks,
   footerHint,
@@ -252,7 +367,7 @@ export function TaskMenuCard({
       {footerHint ? (
         <View style={styles.footerHintWrap}>
           <RichInlineText
-            text={footerHint}
+            text={collapseBlankLines(footerHint)}
             fontSize={rf(13)}
             lineHeight={rf(19)}
             onPressCodeToken={onSelectTask}
@@ -270,7 +385,7 @@ interface ParsedBulletReply {
 }
 
 function parseBulletTasks(rawText: string): ParsedBulletReply | null {
-  const lines = rawText.split(/\r?\n/);
+  const lines = collapseBlankLines(rawText).split(/\r?\n/);
   const bulletRegex = /^\s*[-•*]\s*(?:[^\w*]+\s*)?(?:\*\*([^*]+)\*\*|([^—:-]{2,36}))\s*(?:—|-|:)\s*(.+)$/;
   const introLines: string[] = [];
   const outroLines: string[] = [];
@@ -320,23 +435,18 @@ export function FormattedBotMessage({
   hasWidget?: boolean;
   onRunPrompt?: (prompt: string) => void;
 }): React.JSX.Element {
-  const { rf } = useResponsiveScale();
+  const normalized = useMemo(() => collapseBlankLines(text), [text]);
 
   const parsed = useMemo(
-    () => (hasWidget ? null : parseBulletTasks(text)),
-    [hasWidget, text]
+    () => (hasWidget ? null : parseBulletTasks(normalized)),
+    [hasWidget, normalized]
   );
 
   if (parsed) {
     return (
       <View style={styles.formattedStack}>
         {parsed.intro ? (
-          <RichInlineText
-            text={parsed.intro}
-            fontSize={rf(14.5)}
-            lineHeight={rf(21)}
-            onPressCodeToken={onRunPrompt}
-          />
+          <DenseBotBody text={parsed.intro} onRunPrompt={onRunPrompt} />
         ) : null}
         <TaskMenuCard
           tasks={parsed.items}
@@ -347,19 +457,34 @@ export function FormattedBotMessage({
     );
   }
 
-  return (
-    <RichInlineText
-      text={text}
-      fontSize={rf(14.5)}
-      lineHeight={rf(21.5)}
-      onPressCodeToken={onRunPrompt}
-    />
-  );
+  return <DenseBotBody text={normalized} onRunPrompt={onRunPrompt} />;
 }
 
 const styles = StyleSheet.create({
   formattedStack: {
     gap: 10
+  },
+  bodyStack: {
+    width: '100%'
+  },
+  paragraphSpacing: {
+    marginBottom: 8
+  },
+  listItemRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingLeft: 14
+  },
+  listItemSpacing: {
+    marginBottom: 6
+  },
+  listBullet: {
+    width: 14,
+    marginLeft: -14,
+    fontFamily: FONT_FAMILY.regular
+  },
+  listItemBody: {
+    flex: 1
   },
   taskCardContainer: {
     marginTop: 10,

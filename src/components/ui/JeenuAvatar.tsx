@@ -15,12 +15,13 @@ import avatarEyes from '../../assets/images/jeenu_avatar_eyes.png';
 import { useAssistantName } from '../../store/assistantNameStore';
 
 export interface JeenuAvatarProps {
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
   isActive?: boolean;
   className?: string;
 }
 
 const SIZE_CONFIG = {
+  xs: { diameter: 22 },
   sm: { diameter: 32 },
   md: { diameter: 44 },
   lg: { diameter: 64 }
