@@ -49,15 +49,15 @@ export const useAuthStore = create<AuthState>((set) => {
 
     hydrateSession: async () => {
       set({ status: 'hydrating' });
-      const accessToken = await tokenStorage.getAccessToken();
-      const refreshToken = await tokenStorage.getRefreshToken();
-
-      if (!accessToken && !refreshToken) {
-        await clearLocalSession();
-        return;
-      }
-
       try {
+        const accessToken = await tokenStorage.getAccessToken();
+        const refreshToken = await tokenStorage.getRefreshToken();
+
+        if (!accessToken && !refreshToken) {
+          await clearLocalSession();
+          return;
+        }
+
         const [profile, tenants, storedTenantId] = await Promise.all([
           profileService.getMe(),
           tenantService.getMyTenants(),
@@ -71,6 +71,7 @@ export const useAuthStore = create<AuthState>((set) => {
           profile
         });
       } catch {
+        // SecureStore is unavailable on web; storage/network failures must still leave auth.
         await clearLocalSession();
       }
     },

@@ -135,6 +135,7 @@ export type SkillCardData =
     requestedGoal: string | null;
     searchQuery?: string | null;
     alternatives?: ConnectAppAlternative[];
+    redirectPath?: string | null;
   }
   | {
     skill: 'actionIdeas';
@@ -327,9 +328,18 @@ export function SkillActionCard({
           return;
         }
 
+        const redirectPath =
+          res.redirectPath ??
+          (target.appKey === 'google' ||
+          target.appKey === 'gmail' ||
+          target.appKey === 'google-sheets' ||
+          target.appKey === 'google-calendar' ||
+          data.redirectPath
+            ? 'oauth-callback'
+            : 'oauth/callback');
         const result = await launchOAuthFlow(
           res.authUrl || res.authorizationUrl,
-          'oauth/callback'
+          redirectPath
         );
         void queryClient.invalidateQueries({
           queryKey: ['integrations-catalog', activeTenantId]

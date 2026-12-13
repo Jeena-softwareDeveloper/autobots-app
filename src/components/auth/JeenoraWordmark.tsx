@@ -24,13 +24,13 @@ export function JeenoraWordmark({
     >
       <View className="flex-row items-baseline">
         <Text style={{ fontSize: 22, fontWeight: '800', letterSpacing: 1.2, color: '#0066FF' }}>
-          TEST
+          JEEN
         </Text>
         <Text style={{ fontSize: 22, fontWeight: '800', letterSpacing: 1.2, color: '#16A34A' }}>
-          I
+          O
         </Text>
         <Text style={{ fontSize: 22, fontWeight: '800', letterSpacing: 1.2, color: '#F97316' }}>
-          NG
+          RA
         </Text>
         <Text
           style={{

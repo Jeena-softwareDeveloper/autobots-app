@@ -309,7 +309,7 @@ export function LeftAgentDrawer(): React.JSX.Element {
                   { fontSize: rf(17), color: colors.textPrimary }
                 ]}
               >
-                Testing AI
+                Jeenora AI
               </Text>
             </View>
 

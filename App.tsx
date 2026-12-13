@@ -40,7 +40,12 @@ function ThemedRoot(): React.JSX.Element {
   const { mode, isDark, colors } = useAppTheme();
 
   useEffect(() => {
-    colorScheme.set(mode);
+    // NativeWind web throws if the stylesheet flag is still 'media' during first paint.
+    try {
+      colorScheme.set(mode);
+    } catch {
+      // Theme colors still apply via useAppTheme; dark: utilities may lag one frame.
+    }
   }, [mode]);
 
   useEffect(() => {

@@ -23,12 +23,3 @@ allprojects {
 
 apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"
-
-subprojects { subproject ->
-  subproject.plugins.withId('com.android.library') {
-    def androidExt = subproject.extensions.findByName('android')
-    if (androidExt != null) {
-      androidExt.externalNativeBuild.cmake.buildStagingDirectory = new File("D:/cx/${subproject.name}")
-    }
-  }
-}

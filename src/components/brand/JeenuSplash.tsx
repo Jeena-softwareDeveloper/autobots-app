@@ -1,6 +1,14 @@
 import { CheckCircle2, IndianRupee, MessageCircle, TrendingUp, Users } from 'lucide-react-native';
 import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated as RNAnimated, Easing as RNEasing, StyleSheet, Text, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  Animated as RNAnimated,
+  Easing as RNEasing,
+  Platform,
+  StyleSheet,
+  Text,
+  View
+} from 'react-native';
 import Animated, {
   Easing,
   Extrapolation,
@@ -235,14 +243,28 @@ export function JeenuSplash({ ready, statusText, onLayout, onFinish }: JeenuSpla
 
   useEffect(() => {
     if (!ready) return;
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      onFinish?.();
+    };
+
+    // Web has no native animated driver; useNativeDriver:true can end with finished:false
+    // and leave this splash at opacity 0 forever over a black canvas.
     RNAnimated.timing(fade, {
       toValue: 0,
       duration: FADE_OUT_MS,
       easing: RNEasing.in(RNEasing.quad),
-      useNativeDriver: true
+      useNativeDriver: Platform.OS !== 'web'
     }).start(({ finished }) => {
-      if (finished) onFinish?.();
+      if (finished) finish();
     });
+    const fallback = setTimeout(finish, FADE_OUT_MS + 80);
+    return () => {
+      clearTimeout(fallback);
+      fade.stopAnimation();
+    };
   }, [fade, onFinish, ready]);
 
   const botStyle = useAnimatedStyle(() => {

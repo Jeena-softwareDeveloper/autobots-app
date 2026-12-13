@@ -48,6 +48,16 @@ import type {
 } from '../../types/integrations.types';
 import { buildSuggestedAppsForBusiness, isCoreApp } from '../../utils/appSuggestions';
 
+/** Covered by the unified Google Workspace card (Sheets + Calendar + Gmail). */
+const GOOGLE_WORKSPACE_KEYS = new Set([
+  'google',
+  'gmail',
+  'google-sheets',
+  'google_sheets',
+  'google-calendar',
+  'google_calendar'
+]);
+
 type FilterChipKey =
   | 'SUGGESTIONS'
   | 'CONNECTED'
@@ -188,6 +198,13 @@ export function AppsScreen({
     enabled: Boolean(activeTenantId)
   });
 
+  const googleStatusQuery = useQuery({
+    queryKey: ['google-workspace-status', activeTenantId],
+    queryFn: () => integrationsService.getGoogleStatus(),
+    enabled: Boolean(activeTenantId),
+    staleTime: 15000
+  });
+
   const upiQuery = useQuery({
     queryKey: ['upi-config', activeTenantId],
     queryFn: () => tenantService.getUpiConfig(),
@@ -208,6 +225,9 @@ export function AppsScreen({
       queryClient.invalidateQueries({ queryKey: ['workflows', activeTenantId] }),
       queryClient.invalidateQueries({
         queryKey: ['integrations-catalog', activeTenantId]
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ['google-workspace-status', activeTenantId]
       }),
       queryClient.invalidateQueries({
         queryKey: ['oauth-connections', activeTenantId]
@@ -245,11 +265,15 @@ export function AppsScreen({
     () =>
       (catalogQuery.data ?? []).filter(
         (item) =>
-          item.connected ||
-          (item.isEnabled && (item.hasPlatformCredentials || item.authType !== 'OAUTH2'))
+          !GOOGLE_WORKSPACE_KEYS.has(item.appKey) &&
+          (item.connected ||
+            (item.isEnabled && (item.hasPlatformCredentials || item.authType !== 'OAUTH2')))
       ),
     [catalogQuery.data]
   );
+
+  const googleConnected = Boolean(googleStatusQuery.data?.connected);
+  const googleEmail = googleStatusQuery.data?.email ?? null;
   const businessApps = useMemo(() => {
     const essentialOnly = apps.filter(
       (item) =>
@@ -264,8 +288,8 @@ export function AppsScreen({
   }, [apps, focusAppKey]);
 
   const connectedCount = useMemo(
-    () => apps.filter((item) => item.connected).length,
-    [apps]
+    () => apps.filter((item) => item.connected).length + (googleConnected ? 1 : 0),
+    [apps, googleConnected]
   );
 
   const visibleFilterChips = useMemo(
@@ -309,8 +333,13 @@ export function AppsScreen({
         }
 
         const authUrl = res.authUrl || res.authorizationUrl;
+        const redirectPath =
+          res.redirectPath ??
+          (GOOGLE_WORKSPACE_KEYS.has(item.appKey) || res.appKey === 'google'
+            ? 'oauth-callback'
+            : 'oauth/callback');
         pendingOAuthReturnRef.current = true;
-        const result = await launchOAuthFlow(authUrl, 'oauth/callback');
+        const result = await launchOAuthFlow(authUrl, redirectPath);
         pendingOAuthReturnRef.current = false;
         await invalidateIntegrationQueries();
 
@@ -358,6 +387,80 @@ export function AppsScreen({
     },
     [invalidateIntegrationQueries, showToast]
   );
+
+  const handleConnectGoogleWorkspace = useCallback(async () => {
+    lightTap();
+    setBusyAppKey('google');
+    try {
+      const res = await integrationsService.connectGoogle();
+      if (res.mode !== 'OAUTH_REDIRECT') {
+        successPulse();
+        await invalidateIntegrationQueries();
+        showToast({ type: 'success', message: 'Google Workspace connected' });
+        return;
+      }
+      const authUrl = res.authUrl || res.authorizationUrl;
+      pendingOAuthReturnRef.current = true;
+      const result = await launchOAuthFlow(authUrl, res.redirectPath ?? 'oauth-callback');
+      pendingOAuthReturnRef.current = false;
+      await invalidateIntegrationQueries();
+      if (result.status === 'connected') {
+        successPulse();
+        showToast({
+          type: 'success',
+          message: 'Google Workspace connected — Sheets, Calendar & Gmail unlocked'
+        });
+      } else if (result.status === 'error') {
+        errorPulse();
+        showToast({
+          type: 'error',
+          message: result.reason ?? 'Unable to connect Google Workspace'
+        });
+      }
+    } catch (error) {
+      pendingOAuthReturnRef.current = false;
+      errorPulse();
+      showToast({
+        type: 'error',
+        message:
+          error instanceof Error ? error.message : 'Failed to start Google Workspace connection'
+      });
+    } finally {
+      setBusyAppKey(null);
+    }
+  }, [invalidateIntegrationQueries, showToast]);
+
+  const handleDisconnectGoogleWorkspace = useCallback(() => {
+    lightTap();
+    dialog.show({
+      title: 'Disconnect Google Workspace?',
+      message: `${assistantName} will stop Sheets sync, Calendar bookings, and Gmail send until reconnected.`,
+      variant: 'danger',
+      confirmLabel: 'Disconnect',
+      cancelLabel: 'Cancel',
+      confirmVariant: 'danger',
+      onConfirm: () => {
+        void (async () => {
+          setBusyAppKey('google');
+          try {
+            await integrationsService.disconnectGoogle();
+            successPulse();
+            await invalidateIntegrationQueries();
+            showToast({ type: 'info', message: 'Google Workspace disconnected' });
+          } catch (error) {
+            errorPulse();
+            showToast({
+              type: 'error',
+              message:
+                error instanceof Error ? error.message : 'Failed to disconnect Google Workspace'
+            });
+          } finally {
+            setBusyAppKey(null);
+          }
+        })();
+      }
+    });
+  }, [assistantName, dialog, invalidateIntegrationQueries, showToast]);
 
   const handleAutoCreate = useCallback(
     async (item: IntegrationCatalogItem) => {
@@ -606,7 +709,7 @@ export function AppsScreen({
   const subtleBorder = isDark ? '#27272A' : '#E2E8F0';
   const subtitleText = catalogQuery.isLoading
     ? 'Loading connected apps...'
-    : `${connectedCount} of ${apps.length} Apps Connected`;
+    : `${connectedCount} of ${apps.length + 1} Apps Connected`;
 
   const modalFields =
     apiModalApp && apiModalApp.credentialFields.length > 0
@@ -755,8 +858,98 @@ export function AppsScreen({
           contentContainerStyle={styles.listContent}
           ListHeaderComponent={
             !searchQuery.trim() &&
-              (selectedChip === 'SUGGESTIONS' || selectedChip === 'CONNECTED') ? (
+              (selectedChip === 'SUGGESTIONS' || selectedChip === 'CONNECTED' || selectedChip === 'ALL') ? (
               <View style={styles.headerBlock}>
+                {(selectedChip === 'SUGGESTIONS' ||
+                  selectedChip === 'ALL' ||
+                  (selectedChip === 'CONNECTED' && googleConnected)) && (
+                  <View
+                    style={[
+                      styles.appCard,
+                      !isDark && CARD_ELEVATION,
+                      {
+                        backgroundColor: cardBg,
+                        borderColor: googleConnected ? '#16A34A' : subtleBorder,
+                        borderWidth: 1
+                      }
+                    ]}
+                  >
+                    <View style={styles.appRow}>
+                      <AppBrandLogo
+                        appKey="google"
+                        category="PRODUCTIVITY"
+                        isDark={isDark}
+                      />
+                      <View style={styles.appTitleCol}>
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.appTitle,
+                            { fontSize: rf(15.5), color: colors.textPrimary }
+                          ]}
+                        >
+                          Google Workspace
+                        </Text>
+                        {googleConnected ? (
+                          <View
+                            style={[
+                              styles.connectedBadge,
+                              { backgroundColor: isDark ? '#14532D' : '#DCFCE7' }
+                            ]}
+                          >
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.connectedBadgeText,
+                                {
+                                  fontSize: rf(11),
+                                  color: isDark ? '#86EFAC' : '#15803D'
+                                }
+                              ]}
+                            >
+                              {googleEmail
+                                ? `Connected · ${googleEmail}`
+                                : 'Connected · Sheets, Calendar & Gmail'}
+                            </Text>
+                          </View>
+                        ) : (
+                          <Text
+                            numberOfLines={2}
+                            style={[
+                              styles.upiHintText,
+                              { fontSize: rf(11.8), color: colors.textSecondary }
+                            ]}
+                          >
+                            Sheets, Calendar &amp; Gmail — one tap unlocks all three
+                          </Text>
+                        )}
+                      </View>
+                      {googleConnected ? (
+                        <Button
+                          label="Disconnect"
+                          variant="danger"
+                          loading={busyAppKey === 'google'}
+                          disabled={busyAppKey === 'google'}
+                          onPress={handleDisconnectGoogleWorkspace}
+                          style={styles.cardActionButton}
+                        />
+                      ) : (
+                        <Button
+                          label="Connect"
+                          variant="primary"
+                          loading={busyAppKey === 'google'}
+                          disabled={busyAppKey === 'google'}
+                          onPress={() => {
+                            void handleConnectGoogleWorkspace();
+                          }}
+                          style={styles.cardActionButton}
+                        />
+                      )}
+                    </View>
+                  </View>
+                )}
+
+                {(selectedChip === 'SUGGESTIONS' || selectedChip === 'CONNECTED') && (
                 <View
                   style={[
                     styles.appCard,
@@ -837,6 +1030,7 @@ export function AppsScreen({
                     />
                   </View>
                 </View>
+                )}
               </View>
             ) : undefined
           }

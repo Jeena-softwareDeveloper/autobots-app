@@ -5,6 +5,7 @@ import type {
   AutoCreateIntegrationResponse,
   ConnectIntegrationPayload,
   ConnectIntegrationResponse,
+  GoogleWorkspaceStatus,
   IntegrationCatalogItem
 } from '../types/integrations.types';
 import { apiClient } from './apiClient';
@@ -13,6 +14,28 @@ export const integrationsService = {
   async listCatalog(): Promise<IntegrationCatalogItem[]> {
     const response = await apiClient.get<ApiSuccessResponse<IntegrationCatalogItem[]>>(
       '/integrations/catalog'
+    );
+    return response.data.data;
+  },
+
+  async connectGoogle(): Promise<ConnectIntegrationResponse> {
+    const response = await apiClient.post<ApiSuccessResponse<ConnectIntegrationResponse>>(
+      '/integrations/google/connect',
+      {}
+    );
+    return response.data.data;
+  },
+
+  async getGoogleStatus(): Promise<GoogleWorkspaceStatus> {
+    const response = await apiClient.get<ApiSuccessResponse<GoogleWorkspaceStatus>>(
+      '/integrations/google/status'
+    );
+    return response.data.data;
+  },
+
+  async disconnectGoogle(): Promise<{ disconnected: true }> {
+    const response = await apiClient.delete<ApiSuccessResponse<{ disconnected: true }>>(
+      '/integrations/google'
     );
     return response.data.data;
   },

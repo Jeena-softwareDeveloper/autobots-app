@@ -1,5 +1,6 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { View } from 'react-native';
 import { AiTasksHubScreen } from '../screens/dashboard/AiTasksHubScreen';
 import { AppActivityDetailScreen } from '../screens/apps/AppActivityDetailScreen';
 import { AppsScreen } from '../screens/apps/AppsScreen';
@@ -17,9 +18,11 @@ import { ProfileSettingsScreen } from '../screens/settings/ProfileSettingsScreen
 import { SkillDetailScreen } from '../screens/settings/SkillDetailScreen';
 import { SubscriptionPlansScreen } from '../screens/settings/SubscriptionPlansScreen';
 import { TenantSkillsScreen } from '../screens/settings/TenantSkillsScreen';
+import { JEENU_SPLASH_BG_DARK, JEENU_SPLASH_BG_LIGHT } from '../components/brand/JeenuSplash';
 import { SplashScreen } from '../screens/splash/SplashScreen';
 import { useAuthStore } from '../store/authStore';
 import { useTenantStore } from '../store/tenantStore';
+import { useAppTheme } from '../theme/useAppTheme';
 import { AuthNavigator } from './AuthNavigator';
 import { MainTabNavigator } from './MainTabNavigator';
 import type { AppStackParamList } from './navigationTypes';
@@ -33,9 +36,26 @@ export function RootNavigator(): React.JSX.Element {
   const tenants = useTenantStore((state) => state.tenants);
   const activeTenant = useTenantStore((state) => state.activeTenant);
   const activeTenantId = useTenantStore((state) => state.activeTenantId);
+  const { isDark } = useAppTheme();
+  const handleSplashReady = useCallback(() => {
+    setSplashComplete(true);
+  }, []);
 
-  if (!splashComplete || authStatus === 'hydrating') {
-    return <SplashScreen onReady={() => setSplashComplete(true)} />;
+  // Once the splash fades out we must leave it — an opacity-0 splash over a black canvas
+  // looks like a hard hang (common on web when session hydrate lags).
+  if (!splashComplete) {
+    return <SplashScreen onReady={handleSplashReady} />;
+  }
+
+  if (authStatus === 'hydrating') {
+    return (
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: isDark ? JEENU_SPLASH_BG_DARK : JEENU_SPLASH_BG_LIGHT
+        }}
+      />
+    );
   }
 
   if (authStatus === 'unauthenticated') {

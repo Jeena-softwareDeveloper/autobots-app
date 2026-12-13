@@ -244,7 +244,8 @@ function mapUiWidgetToSkillCard(uiWidget?: JeenuUiWidget | null): SkillCardData 
         hasPlatformCredentials: uiWidget.data.hasPlatformCredentials,
         requestedGoal: uiWidget.data.requestedGoal,
         searchQuery: uiWidget.data.searchQuery ?? null,
-        alternatives: uiWidget.data.alternatives
+        alternatives: uiWidget.data.alternatives,
+        redirectPath: uiWidget.data.redirectPath ?? null
       };
     case 'ACTION_IDEAS':
       return {

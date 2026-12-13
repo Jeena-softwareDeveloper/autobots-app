@@ -6,6 +6,7 @@ import type { OAuthProvider } from '../types/tenant.types';
 export interface OAuthLaunchResult {
   status: 'connected' | 'error' | 'cancelled';
   provider?: OAuthProvider;
+  app?: string;
   reason?: string;
 }
 
@@ -33,19 +34,24 @@ export async function launchOAuthFlow(
   const rawProvider =
     typeof query['provider'] === 'string'
       ? (query['provider'] as OAuthProvider)
-      : undefined;
+      : typeof query['app'] === 'string'
+        ? (query['app'] as OAuthProvider)
+        : undefined;
+  const rawApp = typeof query['app'] === 'string' ? query['app'] : undefined;
   const rawReason = typeof query['reason'] === 'string' ? query['reason'] : undefined;
 
   if (rawStatus === 'connected') {
     return {
       status: 'connected',
-      provider: rawProvider
+      provider: rawProvider,
+      ...(rawApp ? { app: rawApp } : {})
     };
   }
 
   return {
     status: 'error',
     provider: rawProvider,
+    ...(rawApp ? { app: rawApp } : {}),
     reason: rawReason
   };
 }

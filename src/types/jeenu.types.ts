@@ -192,6 +192,7 @@ export type JeenuUiWidget =
         searchQuery?: string | null;
         alternatives?: ConnectAppAlternative[];
         connectEndpoint: string;
+        redirectPath?: string | null;
       };
     }
   | {

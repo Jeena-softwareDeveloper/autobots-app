@@ -4,7 +4,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import { useTenantStore } from './tenantStore';
 
 /** Shown until the owner names their assistant. */
-export const DEFAULT_ASSISTANT_NAME = 'Business AI';
+export const DEFAULT_ASSISTANT_NAME = 'Jeenora AI';
 
 interface AssistantNameState {
   /** Server-confirmed names per tenant, cached so the name shows instantly on cold start. */
@@ -49,7 +49,7 @@ useTenantStore.subscribe((state, previous) => {
   }
 });
 
-/** The active tenant's assistant name, or "Business AI" until it is named. */
+/** The active tenant's assistant name, or "Jeenora AI" until it is named. */
 export function useAssistantName(): string {
   const tenantId = useTenantStore((s) => s.activeTenantId);
   const fresh = useTenantStore((s) => s.activeTenant?.assistantName);

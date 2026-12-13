@@ -63,6 +63,8 @@ export type ConnectIntegrationResponse =
       appKey: string;
       authUrl: string;
       authorizationUrl: string;
+      /** Deep-link path for WebBrowser (e.g. oauth-callback for Google). */
+      redirectPath?: string;
     }
   | {
       mode: 'CONNECTED';
@@ -70,6 +72,12 @@ export type ConnectIntegrationResponse =
       connected: true;
       accountLabel: string;
     };
+
+export interface GoogleWorkspaceStatus {
+  connected: boolean;
+  status: 'CONNECTED' | 'DISCONNECTED';
+  email: string | null;
+}
 
 export interface ConnectIntegrationPayload {
   apiKey?: string;

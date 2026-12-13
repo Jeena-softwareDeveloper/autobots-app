@@ -1,4 +1,4 @@
-import * as Application from 'expo-application';
+import { requireOptionalNativeModule } from 'expo';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
@@ -14,6 +14,11 @@ export interface LastAccountRecord {
   provider: 'google' | 'email';
   deviceToken?: string;
 }
+
+type ExpoApplicationModule = {
+  getAndroidId?: () => string;
+  getIosIdForVendorAsync?: () => Promise<string | null>;
+};
 
 function generateUuidV4(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
@@ -35,17 +40,31 @@ export function buildAvatarInitials(name: string, email: string): string {
   return email.slice(0, 2).toUpperCase() || 'JA';
 }
 
+function getApplicationModule(): ExpoApplicationModule | null {
+  try {
+    return requireOptionalNativeModule<ExpoApplicationModule>('ExpoApplication');
+  } catch {
+    return null;
+  }
+}
+
 export async function getOrCreateDeviceId(): Promise<string> {
-  if (Platform.OS === 'android') {
-    const androidId = Application.getAndroidId();
-    if (androidId && androidId.length >= 4) {
-      return `android:${androidId}`;
+  // Expo Go / outdated APKs may not ship ExpoApplication — never crash login on that.
+  const Application = getApplicationModule();
+  try {
+    if (Application && Platform.OS === 'android') {
+      const androidId = Application.getAndroidId?.();
+      if (androidId && androidId.length >= 4) {
+        return `android:${androidId}`;
+      }
+    } else if (Application && Platform.OS === 'ios') {
+      const iosId = await Application.getIosIdForVendorAsync?.().catch(() => null);
+      if (iosId && iosId.length >= 4) {
+        return `ios:${iosId}`;
+      }
     }
-  } else if (Platform.OS === 'ios') {
-    const iosId = await Application.getIosIdForVendorAsync().catch(() => null);
-    if (iosId && iosId.length >= 4) {
-      return `ios:${iosId}`;
-    }
+  } catch {
+    // Fall through to SecureStore / generated id.
   }
 
   const existing = await SecureStore.getItemAsync(KEYS.DEVICE_ID).catch(() => null);

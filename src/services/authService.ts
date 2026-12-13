@@ -85,6 +85,7 @@ export const authService = {
   async login(payload: {
     email: string;
     password: string;
+    deviceId?: string;
   }): Promise<AuthSessionResult> {
     const response = await apiClient.post<ApiSuccessResponse<AuthSessionResult>>(
       '/auth/login',

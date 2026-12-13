@@ -45,11 +45,24 @@ export function EmailLoginScreen({ navigation }: Props): React.JSX.Element {
   const setTenants = useTenantStore((s) => s.setTenants);
 
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
 
   const sendOtpMutation = useMutation({
-    mutationFn: async (normalizedEmail: string) => {
+    mutationFn: async (payload: { normalizedEmail: string; password?: string }) => {
+      const { normalizedEmail, password: demoPassword } = payload;
       const deviceId = await getOrCreateDeviceId();
+
+      // Meta App Review: when a password is provided, hit env-gated /auth/login.
+      if (demoPassword) {
+        const session = await authService.login({
+          email: normalizedEmail,
+          password: demoPassword,
+          deviceId
+        });
+        return { passwordSession: session, deviceId };
+      }
+
       const saved = await getLastAccount();
 
       if (
@@ -76,6 +89,30 @@ export function EmailLoginScreen({ navigation }: Props): React.JSX.Element {
       return { otpResult, normalizedEmail };
     },
     onSuccess: async (data) => {
+      if ('passwordSession' in data && data.passwordSession) {
+        const session = data.passwordSession;
+        const resolvedEmail = session.profile.email || '';
+        if (resolvedEmail) {
+          await saveLastAccount({
+            email: resolvedEmail,
+            name: session.profile.fullName,
+            avatarInitials: buildAvatarInitials(session.profile.fullName, resolvedEmail),
+            provider: 'email',
+            ...(session.deviceToken ? { deviceToken: session.deviceToken } : {})
+          });
+        }
+        setTenants(session.tenants, session.tenants[0]?.id ?? null);
+        await setSession(
+          {
+            accessToken: session.accessToken,
+            refreshToken: session.refreshToken
+          },
+          session.profile
+        );
+        successPulse();
+        return;
+      }
+
       if ('trustedSession' in data && data.trustedSession) {
         const session = data.trustedSession;
         const resolvedEmail = session.profile.email || '';
@@ -156,7 +193,11 @@ export function EmailLoginScreen({ navigation }: Props): React.JSX.Element {
       return;
     }
     setEmailError(null);
-    sendOtpMutation.mutate(parsed.data);
+    const trimmedPassword = password.trim();
+    sendOtpMutation.mutate({
+      normalizedEmail: parsed.data,
+      ...(trimmedPassword ? { password: trimmedPassword } : {})
+    });
   };
 
   const isBusy = sendOtpMutation.isPending || googleMutation.isPending;
@@ -279,7 +320,7 @@ export function EmailLoginScreen({ navigation }: Props): React.JSX.Element {
                   autoCapitalize="none"
                   autoCorrect={false}
                   keyboardType="email-address"
-                  returnKeyType="done"
+                  returnKeyType={password.trim() ? 'done' : 'next'}
                   onSubmitEditing={handleContinue}
                   style={[styles.inputField, { color: titleColor }]}
                 />
@@ -298,6 +339,29 @@ export function EmailLoginScreen({ navigation }: Props): React.JSX.Element {
                 ) : null}
               </View>
 
+              <Text style={[styles.label, { color: titleColor, marginTop: rf(14) }]}>
+                Password (optional)
+              </Text>
+              <View
+                style={[
+                  styles.inputPill,
+                  { backgroundColor: surface, borderColor: isDark ? colors.border : '#CBD5E1' }
+                ]}
+              >
+                <TextInput
+                  value={password}
+                  onChangeText={setPassword}
+                  placeholder="Leave blank for OTP"
+                  placeholderTextColor={isDark ? colors.textMuted : '#94A3B8'}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  secureTextEntry
+                  returnKeyType="done"
+                  onSubmitEditing={handleContinue}
+                  style={[styles.inputField, { color: titleColor }]}
+                />
+              </View>
+
               <View style={styles.statusSlot}>
                 {emailError ? (
                   <Text style={styles.errorText}>{emailError}</Text>
@@ -305,7 +369,9 @@ export function EmailLoginScreen({ navigation }: Props): React.JSX.Element {
                   <View style={styles.helperRow}>
                     <Zap size={13} strokeWidth={2.2} color="#16A34A" />
                     <Text style={[styles.helperText, { color: secondaryColor }]}>
-                      Instant OTP · No password needed
+                      {password.trim()
+                        ? 'Password sign-in when enabled by the server'
+                        : 'Instant OTP · No password needed'}
                     </Text>
                   </View>
                 )}
@@ -322,7 +388,9 @@ export function EmailLoginScreen({ navigation }: Props): React.JSX.Element {
                   <ActivityIndicator size="small" color="#FFFFFF" />
                 ) : (
                   <>
-                    <Text style={styles.ctaButtonText}>Send Verification Code</Text>
+                    <Text style={styles.ctaButtonText}>
+                      {password.trim() ? 'Sign In' : 'Send Verification Code'}
+                    </Text>
                     <ArrowRight size={17} strokeWidth={2.2} color="#FFFFFF" />
                   </>
                 )}
@@ -352,7 +420,7 @@ export function EmailLoginScreen({ navigation }: Props): React.JSX.Element {
               )}
             </TouchableOpacity>
             <Text style={[styles.securedText, { color: secondaryColor }]}>
-              Secured by Testing AI
+              Secured by Jeenora AI
             </Text>
           </View>
         </ScrollView>

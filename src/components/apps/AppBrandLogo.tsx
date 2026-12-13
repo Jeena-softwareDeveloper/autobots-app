@@ -168,6 +168,30 @@ function GoogleDriveOfficialLogo({ size }: { size: number }): React.JSX.Element 
   );
 }
 
+function GoogleWorkspaceOfficialLogo({ size }: { size: number }): React.JSX.Element {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M3.5 12.2L8.2 4H12L7.3 12.2L12 20.4H8.2L3.5 12.2Z" fill="#EA4335" />
+      <Path d="M12 4H15.8L20.5 12.2L15.8 20.4H12L16.7 12.2L12 4Z" fill="#4285F4" />
+      <Path d="M8.2 20.4L12 14L15.8 20.4H8.2Z" fill="#34A853" />
+      <Path d="M8.2 4L12 10L15.8 4H8.2Z" fill="#FBBC05" />
+    </Svg>
+  );
+}
+
+function GoogleCalendarOfficialLogo({ size }: { size: number }): React.JSX.Element {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect x={3.5} y={4.5} width={17} height={16} rx={2.2} fill="#FFFFFF" stroke="#1A73E8" strokeWidth={1.4} />
+      <Path d="M3.5 9H20.5" stroke="#1A73E8" strokeWidth={1.4} />
+      <Path d="M8 3.5V6.5M16 3.5V6.5" stroke="#1A73E8" strokeWidth={1.5} strokeLinecap="round" />
+      <Rect x={7} y={12} width={3.2} height={3.2} rx={0.5} fill="#EA4335" />
+      <Rect x={10.9} y={12} width={3.2} height={3.2} rx={0.5} fill="#FBBC05" />
+      <Rect x={14.8} y={12} width={3.2} height={3.2} rx={0.5} fill="#34A853" />
+    </Svg>
+  );
+}
+
 function ShopifyOfficialLogo({ size }: { size: number }): React.JSX.Element {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -260,10 +284,15 @@ function renderBuiltInBrandLogo(canonicalKey: string, size: number): React.React
     case 'whatsapp':
     case 'whatsapp_cloud':
       return <WhatsAppOfficialLogo size={size} />;
+    case 'google':
+    case 'google_workspace':
+      return <GoogleWorkspaceOfficialLogo size={size} />;
     case 'gmail':
       return <GmailOfficialLogo size={size} />;
     case 'google_sheets':
       return <GoogleSheetsOfficialLogo size={size} />;
+    case 'google_calendar':
+      return <GoogleCalendarOfficialLogo size={size} />;
     case 'google_drive':
       return <GoogleDriveOfficialLogo size={size} />;
     case 'shopify':

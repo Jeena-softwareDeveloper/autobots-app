@@ -4,10 +4,11 @@
     "slug": "jeenora-ai",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "scheme": "jeenora",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "splash": {
+      "image": "./assets/splash-icon.png",
       "backgroundColor": "#F1F5F9",
       "resizeMode": "contain",
       "dark": {
@@ -26,8 +27,8 @@
     },
     "android": {
       "package": "com.jeenora.business",
-      "edgeToEdgeEnabled": true,
       "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#FFFFFF"
       },
       "permissions": [
@@ -47,6 +48,8 @@
       [
         "expo-splash-screen",
         {
+          "image": "./assets/splash-icon.png",
+          "resizeMode": "contain",
           "backgroundColor": "#F1F5F9",
           "dark": {
             "backgroundColor": "#090D16"
@@ -87,7 +90,11 @@
         "expo-build-properties",
         {
           "android": {
-            "usesCleartextTraffic": false
+            "usesCleartextTraffic": false,
+            "newArchEnabled": true
+          },
+          "ios": {
+            "newArchEnabled": true
           }
         }
       ],
